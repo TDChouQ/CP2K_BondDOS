@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
 
 @pytest.fixture
 def no_unexpected_dialogs():
+    pytest.importorskip("PySide6")   # CLI-only installs (CI) have no Qt: skip GUI tests
     from bonddos.gui import common
     common.DIALOG_LOG.clear()
     yield common.DIALOG_LOG
