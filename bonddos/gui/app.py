@@ -14,6 +14,7 @@ from ..session import BondSession
 from .common import app_icon, resource_path
 from .dos_page import DosPage
 from .cohp_page import CohpPage
+from .gamma_page import GammaPage
 from .loader import DataLoader
 from .pop_page import PopPage
 from .structure_page import StructurePage
@@ -64,6 +65,7 @@ class MainWindow(QMainWindow):
         self.cohp = CohpPage(self.loader, self.log, self.status)
         self.pop = PopPage(self.loader, self.log, self.status)
         self.structure = StructurePage(self.loader, self.cohp, self.pop, self.log, self.status)
+        self.gamma = GammaPage(self.loader, self.log, self.status)
         self.loader.loaded.connect(lambda: self.cohp.on_loaded(emit_signal=False))
         self.loader.loaded.connect(self.pop.on_loaded)
         self.loader.loaded.connect(self.structure.on_loaded)
@@ -92,14 +94,15 @@ class MainWindow(QMainWindow):
         self.nav.setFixedWidth(190)
         self.nav.setIconSize(QSize(20, 20))
         pages = [("态密度 DOS / PDOS", self.dos), ("k 点成键 COHP", self.cohp), ("电荷与原子 PDOS", self.pop),
-                 ("结构 / 选原子", self.structure), ("CP2K 输入设置", self.cp2k_doc), ("方法说明", self.methods),
-                 ("运行日志", self.log_view)]
+                 ("结构 / 选原子", self.structure), ("Γ 点模式（无 k 点）", self.gamma),
+                 ("CP2K 输入设置", self.cp2k_doc), ("方法说明", self.methods), ("运行日志", self.log_view)]
         for name, w in pages:
             QListWidgetItem(name, self.nav)
             self.stack.addWidget(w)
         self.nav.currentRowChanged.connect(self.stack.setCurrentIndex)
         self.cohp.pick_in_structure.connect(lambda: self.nav.setCurrentRow(3))
         self.pop.pick_in_structure.connect(lambda: self.nav.setCurrentRow(3))
+        self.gamma.open_page.connect(self.nav.setCurrentRow)
         self.nav.setCurrentRow(0)
 
         side = QWidget()
@@ -141,7 +144,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         self.loader.wait_idle(5000)
-        for page in (self.cohp, self.pop):
+        for page in (self.cohp, self.pop, self.gamma):
             w = getattr(page, "worker", None)
             if w is not None and w.isRunning():
                 w.wait(5000)

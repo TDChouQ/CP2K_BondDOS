@@ -130,6 +130,13 @@ class CohpPage(QWidget):
         hint.setWordWrap(True)
         hint.setStyleSheet("color:#666;")
         bl.addWidget(hint)
+        self.gamma_pair_hint = QLabel("当前数据为 Γ 点模式：所有键定义将自动按 PAIR 模式（A–B 全部周期镜像合计）计算。")
+        self.gamma_pair_hint.setWordWrap(True)
+        self.gamma_pair_hint.setStyleSheet(
+            "color:#0f766e; background:#ecfdf5; border:1px solid #99f6e4; border-radius:4px; padding:4px 6px;"
+        )
+        self.gamma_pair_hint.setVisible(False)
+        bl.addWidget(self.gamma_pair_hint)
 
         self.b_run = QPushButton("开始计算")
         self.b_run.setObjectName("primary")
@@ -317,9 +324,12 @@ class CohpPage(QWidget):
     def on_loaded(self, emit_signal: bool = False):
         self.progress.setValue(1000)
         self.status("数据已读取")
+        is_gamma = bool(self.session.system is not None and getattr(self.session.system, "is_gamma_only", False))
+        self.gamma_pair_hint.setVisible(is_gamma)
         self.show_summary()
         self.results.setRowCount(0)
-        self.log(f"[COHP] 已读取 {self.mokp.text()}")
+        src = self.session.inputs.get("gamma_dir") if is_gamma else self.mokp.text()
+        self.log(f"[COHP] 已读取 {src}")
         if emit_signal:
             self.loaded.emit()
 
@@ -330,7 +340,10 @@ class CohpPage(QWidget):
         s = self.session
         info = s.summary()
         rows = []
-        rows.append(f"<h3>{html.escape(info['formula'])} · {info['atoms']} 原子</h3>")
+        tag = " <span style='color:#0f766e;font-size:10pt'>[当前数据：Γ 点模式（无 &amp;KPOINTS，自行对角化）]</span>" if info.get("is_gamma_only") else ""
+        rows.append(f"<h3>{html.escape(info['formula'])} · {info['atoms']} 原子{tag}</h3>")
+        if info.get("is_gamma_only"):
+            rows.append("<p style='color:#0f766e'><b>当前数据：Γ 点模式</b>（自行求解 HC=SCε）；成键计算自动按 <b>PAIR</b>（A–B 全部周期镜像合计）处理。</p>")
         gap = "—" if info["gap"] is None else f"{info['gap']:.4f} eV"
         rows.append("<table cellpadding=3>")
         avail = []
@@ -416,8 +429,25 @@ class CohpPage(QWidget):
             return
         try:
             self._apply_settings()
-            reqs = [BondRequest.parse(t) for t in self.bond_texts()]
+            is_gamma = bool(getattr(self.session.system, "is_gamma_only", False))
+            reqs = [BondRequest.parse(t, "PAIR" if is_gamma else "IMAGE") for t in self.bond_texts()]
             auto = self.auto_spec()
+            if is_gamma:
+                for rq in reqs:
+                    if rq.mode != "PAIR" and rq.r is None:
+                        rq.mode = "PAIR"
+                        rq.all_images = False
+                if auto is not None:
+                    st = self.session.system.structure
+                    seen_pairs = {(rq.a, rq.b) for rq in reqs}
+                    for a, b, _R, _d in st.neighbor_search(
+                        auto.get("dmin", 0.0), auto["dmax"],
+                        auto.get("elements_a"), auto.get("elements_b"),
+                    ):
+                        if a != b and (a, b) not in seen_pairs and (b, a) not in seen_pairs:
+                            seen_pairs.add((a, b))
+                            reqs.append(BondRequest(a, b, mode="PAIR", resolve=bool(auto.get("resolve"))))
+                    auto = None
         except Exception as e:
             error_box(self, "设置有误", str(e))
             return

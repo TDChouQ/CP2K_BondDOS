@@ -18,6 +18,7 @@ class DataLoader(QObject):
     progressed = Signal(float, str)
     loaded = Signal()
     failed = Signal(str, str)
+    gamma_mode_changed = Signal(str)
 
     def __init__(self, session, log, status, parent=None):
         super().__init__(parent)
@@ -83,10 +84,16 @@ class DataLoader(QObject):
         self.progressed.emit(f, text)
         self.status(text)
 
+    def notify_gamma_loaded(self, folder: str):
+        """Notify all pages that Gamma-only data is now active in the shared BondSession."""
+        self.gamma_mode_changed.emit(str(folder))
+        self.loaded.emit()
+
     def _on_done(self, _):
         self.progressed.emit(1.0, "数据已读取")
         self.status("数据已读取")
         self.log(f"[读取] 已读取 {self.mokp_path}" + (f"（KS: {self.ks_dir}）" if self.ks_dir else "（未指定 KS 文件夹）"))
+        self.gamma_mode_changed.emit("")
         self.loaded.emit()
 
     def _on_failed(self, msg: str, tb: str, parent):
@@ -132,6 +139,12 @@ class LoaderBar(QWidget):
         self.progress.setTextVisible(False)
         self.progress.setMaximumHeight(5)
 
+        self.gamma_banner = QLabel("")
+        self.gamma_banner.setStyleSheet(
+            "color:#0f766e; background:#ecfdf5; border:1px solid #99f6e4; border-radius:3px; padding:2px 6px; font-size:9pt;"
+        )
+        self.gamma_banner.setVisible(False)
+
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(6)
@@ -148,11 +161,21 @@ class LoaderBar(QWidget):
         lay.setSpacing(4)
         lay.addLayout(row)
         lay.addWidget(self.progress)
+        lay.addWidget(self.gamma_banner)
 
         self.loader.paths_changed.connect(self._on_paths_changed)
         self.loader.busy_changed.connect(self._on_busy_changed)
         self.loader.progressed.connect(self._on_progressed)
+        self.loader.gamma_mode_changed.connect(self._on_gamma_mode_changed)
         self._on_paths_changed(self.loader.mokp_path, self.loader.ks_dir)
+
+    def _on_gamma_mode_changed(self, folder: str):
+        if folder:
+            name = Path(folder).name or folder
+            self.gamma_banner.setText(f"当前为 Γ 点模式数据（来自 {name} 文件夹）；在此读取 .mokp 可切回原 k 点流程")
+            self.gamma_banner.setVisible(True)
+        else:
+            self.gamma_banner.setVisible(False)
 
     def _push_paths(self):
         if self._syncing:

@@ -6,6 +6,7 @@ CP2K BondDOS 是面向 CP2K 2026.2+ 的电子结构后处理软件（Windows 图
 |---|---|
 | 自动搜索全部键 | 按距离范围（可限定元素）列出所有原子对与周期镜像，一次算出 ICOHP/ICOOP/ICOBI 总表（类 LOBSTER cohpGenerator） |
 | 结构可视化与点选原子 | 图形界面内置 3D 晶体视图（CP2K 原始原子编号），点选原子测距/测角并一键送入 COHP 键定义与 PDOS 原子组 |
+| Γ 点模式（无 `&KPOINTS`，含 OT） | 直接读取不写 `&KPOINTS` 的 OT / 对角化计算（S/KS CSR + MOLog + `.inp`/`.out`），自行求解 $HC=SC\varepsilon$ 后复用全部分析与导出功能 |
 | COBI / ICOBI 键级 | Löwdin 表象为 Wiberg 型（与 LOBSTER 定义一致），AO 表象为 Mayer 型 |
 | 电荷与布居 | Mulliken / Löwdin 原子电荷、UKS 磁矩、逐轨道布居（GROSSPOP） |
 | 原子分辨 k 点 PDOS | 由 MO_KP 直接投影到任意原子/原子组及 s/p/d/f、px/dxy…，**无需拆分 KIND** |
@@ -85,17 +86,23 @@ python main.py template --uks --smear --mesh 3 3 3   # 打印可直接粘贴的�
 
 读入 `.mokp` 后（也可点「只打开结构」单独载入 `.mokp` 头部坐标）显示晶体结构与周期镜像：左键拖动旋转、右键/中键平移、滚轮缩放、左键单击多选原子（与右侧原子表双向同步），支持一键「→ 加为 COHP 键」与「→ 加为 PDOS 原子组」。
 
+### 5. Γ 点模式（无 k 点）
+
+独立入口，支持不写 `&KPOINTS` 的 OT 与对角化计算：选择算例文件夹并自动检查 S/KS CSR、`*.MOLog`、结构与 `.out` 文件 → 自行求解广义本征方程并填充占据 → 直接进入 COHP（PAIR 模式）、PDOS、电荷与结构页继续分析。
+
 ## 三、命令行（Linux 服务器或批处理）
 
 ```bash
 python main.py cohp cohp.in --check      # 只检查
 python main.py cohp cohp.in --plot       # 计算并导出（配置示例见 cohp.in.example），同时出图
 python main.py pdos cohp_mo-1_0.mokp --group "Mn: Mn" --group "O: 2,5-7" --stats bc.csv --charges q.csv --plot pdos.png
+python main.py gamma-check ./ot_run      # 检查并对角化无 &KPOINTS 的 Γ 点文件夹
+python main.py pdos ./ot_run --gamma --group "Si: Si" --plot pdos.png
 python main.py dos *.pdos --channels total,d --emin -10 --emax 5 --stats bc.csv --plot pdos.png
 python main.py merge_pdos *.pdos         # -> merged_pdos.dat
 python main.py band_center *.pdos        # -> band_center.dat
 python main.py demo demo_folder          # 合成测试数据
-python main.py template --uks --smear    # CP2K 输入中需要加入的内容
+python main.py template --uks --smear    # CP2K 输入中需要加入的内容（--gamma 为无 &KPOINTS 模板）
 ```
 
 Linux 上 `pip install -r requirements-cli.txt`（只有 numpy、matplotlib，不需要 PySide6）；pip 安装后命令名为 `cp2k-bonddos`。

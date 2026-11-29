@@ -208,7 +208,8 @@ class StructurePage(QWidget):
         if self.session.system is None:
             return
         st = self.session.system.structure
-        name = Path(self.session.inputs.get("mokp", "")).name or "已加载体系"
+        raw_src = self.session.inputs.get("mokp") or self.session.inputs.get("gamma_dir") or ""
+        name = Path(raw_src).name or "已加载体系"
         self._mismatch = False
         self.mismatch_lbl.setVisible(False)
         self._load_raw_structure(st.cell, st.atoms, st.periodic, name, structure_obj=st)
@@ -297,8 +298,11 @@ class StructurePage(QWidget):
             extra = "<br><span style='color:#6b7280'>原子数超过 300，已默认隐藏标签（可在上方手动开启）</span>"
         elif not self._scene.has_cell:
             extra = "<br><span style='color:#6b7280'>无晶胞信息：按孤立分子显示</span>"
+        gamma_tag = ""
+        if self.session.system is not None and getattr(self.session.system, "is_gamma_only", False) and not self._mismatch:
+            gamma_tag = " · <span style='color:#0f766e'>Γ 点模式</span>"
         self.info_lbl.setText(
-            f"<b>{self._source_name}</b> · {formula}<br>"
+            f"<b>{self._source_name}</b> · {formula}{gamma_tag}<br>"
             f"原胞 {self._scene.n_home} 原子，镜像 {n_img} 个，成键 {len(self._scene.bonds)} 根{extra}"
         )
         if reset_camera:
@@ -413,11 +417,18 @@ class StructurePage(QWidget):
         if len(atoms) != 2:
             return
         a0, a1 = atoms[0], atoms[1]
-        try:
-            txt = bond_text(a0.index, a0.shift, a1.index, a1.shift, structure=self._structure)
-        except Exception as e:
-            error_box(self, "无法生成键定义", str(e))
-            return
+        is_gamma = bool(self.session.system is not None and getattr(self.session.system, "is_gamma_only", False))
+        if is_gamma:
+            if a0.index == a1.index:
+                error_box(self, "无法生成键定义", "Γ 点模式使用 PAIR（同一原子编号不能和自身构成 PAIR 键）")
+                return
+            txt = f"{a0.index} {a1.index} PAIR"
+        else:
+            try:
+                txt = bond_text(a0.index, a0.shift, a1.index, a1.shift, structure=self._structure)
+            except Exception as e:
+                error_box(self, "无法生成键定义", str(e))
+                return
         dist = atom_distance(a0.pos, a1.pos)
         added = self.cohp_page.append_bond_text(txt)
         if added:

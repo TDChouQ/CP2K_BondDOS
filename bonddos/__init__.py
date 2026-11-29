@@ -1,5 +1,5 @@
 """CP2K BondDOS: DOS/PDOS and COHP/COOP/COBI analysis for CP2K 2026.2+ outputs."""
 
-__version__ = "1.2.1"
+__version__ = "1.3.0"
 APP_NAME = "CP2K BondDOS"
 APP_TITLE = "CP2K BondDOS · 态密度与成键分析"

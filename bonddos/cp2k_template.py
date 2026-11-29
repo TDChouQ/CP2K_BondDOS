@@ -108,3 +108,90 @@ def cp2k_template(mesh=(3, 3, 3), added_mos=50, uks=False, smear=False, dos=True
           "! After the run give BondDOS:  cohp_mo-1_0.mokp  +  all cohp_ks-KS_SPIN_*_K_*-1_0.csr",
           "!   (same folder; optional: *.pdos / *.dos for the DOS page)"]
     return "\n".join(o) + "\n"
+
+
+GAMMA_PRINT_BLOCK = """\
+      ! ---- CP2K BondDOS (Gamma-only, no &KPOINTS): H, S, and AO->atom/orbital map (.MOLog)
+      &KS_CSR_WRITE ON
+        FILENAME ./cohp_ks
+        REAL_SPACE F
+        BINARY F
+      &END KS_CSR_WRITE
+      &S_CSR_WRITE ON
+        FILENAME ./cohp_s
+        REAL_SPACE F
+        BINARY F
+      &END S_CSR_WRITE
+      ! ADD_LAST NUMERIC + QS_SCF 0: write only once after SCF converges (avoids per-step MOLog files)
+      &MO ON
+        FILENAME ./cohp_mo
+        ADD_LAST NUMERIC
+        EIGENVALUES T
+        OCCUPATION_NUMBERS T
+        COEFFICIENTS T
+        NDIGITS 12
+        MO_INDEX_RANGE 1 2
+        &EACH
+          QS_SCF 0
+        &END EACH
+      &END MO
+"""
+
+
+def cp2k_template_gamma(uks=False, smear=False, dos=True) -> str:
+    """CP2K input fragment for Gamma-only calculations without &KPOINTS (supports OT & diagonalisation)."""
+    o = [
+        "! ====================================================================",
+        "!  CP2K BondDOS Gamma-only mode (no &KPOINTS, works with OT and diag)",
+        "! ====================================================================",
+        "&GLOBAL",
+        "  ! Workaround for conda-forge CP2K 2026.2 ELPA segfault on real Gamma runs",
+        "  PREFERRED_DIAG_LIBRARY SCALAPACK",
+        "&END GLOBAL",
+        "",
+        "  &DFT",
+    ]
+    if uks:
+        o += [
+            "    UKS T",
+            "    ! MULTIPLICITY ... and MAGNETIZATION in &KIND as usual",
+        ]
+    o += [
+        "    ! Option A (recommended for large supercells / insulators): OT",
+        "    &SCF",
+        "      MAX_SCF 60",
+        "      EPS_SCF 1.0E-7",
+        "      &OT ON",
+        "        MINIMIZER DIIS",
+        "        PRECONDITIONER FULL_SINGLE_INVERSE",
+        "      &END OT",
+        "    &END SCF",
+        "",
+        "    ! Option B (metals / smearing): Diagonalisation (no ADDED_MOS required; BondDOS solves full H C = S C e)",
+        "    ! &SCF",
+        "    !   &DIAGONALIZATION",
+        "    !   &END DIAGONALIZATION",
+    ]
+    if smear:
+        o += [
+            "    !   &SMEAR ON",
+            "    !     METHOD FERMI_DIRAC",
+            "    !     ELECTRONIC_TEMPERATURE [K] 300",
+            "    !   &END SMEAR",
+        ]
+    o += [
+        "    ! &END SCF",
+        "",
+        "    &PRINT",
+        GAMMA_PRINT_BLOCK.rstrip("\n"),
+    ]
+    if dos:
+        o += [DOS_BLOCK.format(nlumo=50).rstrip("\n")]
+    o += [
+        "    &END PRINT",
+        "  &END DFT",
+        "",
+        "! After the run open the calculation folder in BondDOS -> 'Γ 点模式（无 k 点）'",
+        "!   (needs: *-S_SPIN_1-1_0.csr, *-KS_SPIN_*-1_0.csr, *.MOLog, .inp/.restart/.xyz, optional .out)",
+    ]
+    return "\n".join(o) + "\n"

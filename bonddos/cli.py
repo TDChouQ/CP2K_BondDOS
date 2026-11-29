@@ -142,7 +142,11 @@ def cmd_pdos(args):
         s.eref_mode = ref
     else:
         s.eref_mode, s.eref_value = "manual", float(ref)
-    sess.load(args.mokp, None, periodic=args.periodic, progress=_progress)
+    if getattr(args, "gamma", False):
+        sess.load_gamma(args.mokp, periodic=args.periodic, electrons=getattr(args, "electrons", None),
+                        max_unocc_ev=getattr(args, "max_unocc_ev", None), progress=_progress)
+    else:
+        sess.load(args.mokp, None, periodic=args.periodic, progress=_progress)
     sys.stderr.write("\n")
     sysm, st = sess.system, sess.system.structure
     info = sess.summary()
@@ -300,15 +304,35 @@ def cmd_band_center(args):
 
 
 def cmd_template(args):
-    from .cp2k_template import cp2k_template
-    text = cp2k_template(mesh=tuple(args.mesh), added_mos=args.added_mos, uks=args.uks, smear=args.smear,
-                         dos=not args.no_dos)
+    from .cp2k_template import cp2k_template, cp2k_template_gamma
+    if getattr(args, "gamma", False):
+        text = cp2k_template_gamma(uks=args.uks, smear=args.smear, dos=not args.no_dos)
+    else:
+        text = cp2k_template(mesh=tuple(args.mesh), added_mos=args.added_mos, uks=args.uks, smear=args.smear,
+                             dos=not args.no_dos)
     if args.out:
         Path(args.out).write_text(text, encoding="utf-8")
         print("CP2K 输入片段 ->", args.out)
     else:
         sys.stdout.write(text)
     return 0
+
+
+def cmd_gamma_check(args):
+    from .session import BondSession
+    sess = BondSession()
+    sess.load_gamma(args.folder, periodic=args.periodic, electrons=args.electrons,
+                    max_unocc_ev=args.max_unocc_ev, progress=_progress)
+    sys.stderr.write("\n")
+    info = sess.summary()
+    print(f"Γ 点模式体系: {info['formula']}  原子 {info['atoms']}  AO {info['nao']}  MO {info['nmo']}  "
+          f"自旋 {info['nspins']}  H: {info['H']}")
+    print(f"能量零点: {sess.eref:.6f} eV ({sess.eref_note})")
+    for c in sess.system.checks:
+        print(f"  [{'OK' if c.ok else '!!'}] {c.name}: {c.value:.3e} {c.note}")
+    for w in info["warnings"]:
+        print("  警告:", w)
+    return 0 if all(c.ok for c in sess.system.checks) else 2
 
 
 def cmd_demo(args):
@@ -366,6 +390,9 @@ def build_parser():
     a.add_argument("--plot")
     a.add_argument("--plot-channels", metavar="total,d,...",
                    help="图中只画这些通道（前缀匹配：d 包括 dxy…dx2-y2）；CSV 和统计不受影响")
+    a.add_argument("--gamma", action="store_true", help="输入为无 &KPOINTS 的 Γ 点算例文件夹")
+    a.add_argument("--electrons", help="Γ 点模式可选覆盖电子数（如 64 或 11,9）")
+    a.add_argument("--max-unocc-ev", type=float, help="Γ 点模式可选：只保留费米能以上该能量(eV)内的空轨道")
     a.set_defaults(func=cmd_pdos)
     m = sub.add_parser("merge_pdos", help="合并 PDOS -> merged_pdos.dat")
     m.add_argument("files", nargs="+")
@@ -387,8 +414,15 @@ def build_parser():
     t.add_argument("--uks", action="store_true")
     t.add_argument("--smear", action="store_true")
     t.add_argument("--no-dos", action="store_true", help="不包含可选的 &DOS 段")
+    t.add_argument("--gamma", action="store_true", help="打印无 &KPOINTS 的 Γ 点模式（含 OT）模板")
     t.add_argument("--out")
     t.set_defaults(func=cmd_template)
+    gc = sub.add_parser("gamma-check", help="检查并自行对角化无 &KPOINTS 的 Γ 点计算文件夹")
+    gc.add_argument("folder", help="含 S/KS CSR、MOLog、.inp/.out 的文件夹")
+    gc.add_argument("--periodic", default="XYZ")
+    gc.add_argument("--electrons", help="可选覆盖电子数（如 64 或 11,9）")
+    gc.add_argument("--max-unocc-ev", type=float, help="可选：最多保留费米能以上 N eV 的空轨道")
+    gc.set_defaults(func=cmd_gamma_check)
     e = sub.add_parser("demo", help="生成合成演示数据")
     e.add_argument("folder")
     e.add_argument("--uks", action="store_true")

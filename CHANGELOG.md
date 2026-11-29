@@ -1,5 +1,13 @@
 # 更新记录
 
+## v1.3.0（2026-11-29）
+
+新增
+- **独立 Γ 点模式（不写 `&KPOINTS`，支持 OT 与对角化）**：
+  - 新增纯 NumPy 模块 `bonddos/gamma.py`（无 Qt / 无 SciPy）：自动识别算例文件夹内的 `*-S_SPIN_1*.csr`、`*-KS_SPIN_*.csr`、`*.MOLog`（多文件时自动取最终文件）、结构文件（`.inp`/`.restart`/`.xyz`）及可选 `.out`，自行求解 $HC = SC\varepsilon$ 并按 `.out`/`.inp`（或手动覆盖）电子数与 Fermi–Dirac 温度计算占据数，构造与 `SCHEME GAMMA` 等价的内部数据结构，全面复用 COHP（PAIR 模式）、PDOS、电荷/磁矩、LOBSTER 导出与结构页。
+  - 新增独立导航页 **「Γ 点模式（无 k 点）」**（`bonddos/gui/gamma_page.py`），支持文件缺失标红提示、电子数/空轨道截断设置、计算一致性校验（含与 `.out`/`.MOLog` 本征值及费米能对比）以及与 COHP/PDOS/结构页的一键联动；共用 `LoaderBar` 与原有 k 点 `.mokp` 流程保持完全不变。
+  - 新增命令行支持：`gamma-check <文件夹>`、`pdos <文件夹> --gamma`、`template --gamma`，以及 `cohp.in` 的 `GAMMA_DIR = ...`；新增 `examples/cp2k_input/gamma_ot.inp` 与 `bonddos_print_gamma.inc`。
+
 ## v1.2.1（2026-11-29）
 
 修复

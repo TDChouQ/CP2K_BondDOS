@@ -2,6 +2,8 @@
 
 适用于 CP2K 2026.2 及以后版本。完整的操作流程见 `docs/使用教程.md`。下面每一条都用 CP2K 2026.2 实际跑过（包括“不写会怎样”）。
 
+> 不写 `&KPOINTS` 的普通 Γ 点计算（含 OT 大超胞或直接用对角化）请见文末 **「五、Γ 点模式（不写 &KPOINTS，含 OT）」**；下方一至四节为带 `&KPOINTS` 的通用 k 点 / `.mokp` 流程。
+
 做法：在**结构优化完成后的单点能输入**（`RUN_TYPE ENERGY`）里改三处，全部在 `&FORCE_EVAL / &DFT` 里面。命令行 `python main.py template --uks --smear --mesh 3 3 3` 可以直接打印这一段；`examples/cp2k_input/` 里有两个能直接运行的完整例子。
 
 ## 一、必须加的三处
@@ -152,3 +154,47 @@ cohp_ks-KS_SPIN_1_K_1-1_0.csr …       每个 k 点 1 个；UKS 还有 KS_SPIN_
 * **小晶胞里具体某一根键**（IMAGE 模式）需要多 k 点，至少 3×3×3，并做 k 网格收敛；大超胞 Γ 点只能得到“A–B 全部周期镜像合计”（PAIR 模式），超胞足够大时两者相同。
 * **表面、二维体系**：非周期方向取 1 个 k 点（如 3 3 1），BondDOS 的“周期方向”保持 XYZ 即可。
 * **DFT+U、杂化泛函**：输出的 H(k) 已包含这些项，流程不变（未单独测试杂化泛函）。
+
+---
+
+## 五、Γ 点模式（不写 `&KPOINTS`，含 OT）
+
+如果算例是不写 `&KPOINTS` 的普通 Γ 点计算（例如使用 **OT** 的大超胞、或已经算好未加 `&KPOINTS` 的体系），可以不改用 `SCHEME GAMMA` 重算，只需在 `&DFT / &PRINT` 加入以下三个输出段（完整示例见 `examples/cp2k_input/gamma_ot.inp` 和 `bonddos_print_gamma.inc`，或运行 `python main.py template --gamma`）：
+
+```text
+&GLOBAL
+  PREFERRED_DIAG_LIBRARY SCALAPACK    ! conda-forge 版 CP2K 实数 Γ 点防 ELPA 段错误
+&END GLOBAL
+
+&PRINT
+  &KS_CSR_WRITE ON
+    FILENAME ./cohp_ks
+    REAL_SPACE F
+    BINARY F
+  &END KS_CSR_WRITE
+  &S_CSR_WRITE ON
+    FILENAME ./cohp_s
+    REAL_SPACE F
+    BINARY F
+  &END S_CSR_WRITE
+  &MO ON
+    FILENAME ./cohp_mo
+    ADD_LAST NUMERIC                  ! 对角化必须配合下面 &EACH，否则每个 SCF 步都会写一个 MOLog
+    EIGENVALUES T
+    OCCUPATION_NUMBERS T
+    COEFFICIENTS T
+    NDIGITS 12
+    MO_INDEX_RANGE 1 2
+    &EACH
+      QS_SCF 0
+    &END EACH
+  &END MO
+&END PRINT
+```
+
+* **为什么加 `&EACH / QS_SCF 0` + `ADD_LAST NUMERIC`**：OT 默认只在 SCF 收敛后写一次 `.MOLog`，但对角化时默认每个 SCF 步都会写出 `*_1.MOLog`、`*_2.MOLog`…；加上这两行后（已在 CP2K 2026.2 OT 与对角化下实测验证），两种方法都只写出唯一的最终 `cohp_mo-1_0.MOLog`。即使历史目录里存在多个 `*_N.MOLog`，BondDOS 也会自动选取最终文件。
+* **如何选择两条路**：
+  * 小晶胞需要分辨某一根特定周期镜像键（IMAGE 模式）→ 用前面一至三节的 **k 点 + `.mokp` 流程**。
+  * 大超胞（PAIR 模式足够）、必须用 **OT**、或已有不带 `&KPOINTS` 的 Γ 点计算 → 用 **Γ 点模式**（不需要 `ADDED_MOS`，BondDOS 自行对 H、S 做广义本征值求解并自动处理整数/Fermi–Dirac 占据）。
+* **OT 推荐预条件**：`PRECONDITIONER FULL_SINGLE_INVERSE`（实测 `FULL_ALL` 在 conda-forge CP2K 下仍可能触发 ELPA 问题）。
+* **算完后交给 BondDOS 的文件**：`*-S_SPIN_1-1_0.csr`、`*-KS_SPIN_{1,2}-1_0.csr`、`*.MOLog`、`.inp`（或 `.restart`/含 `Lattice` 的 `.xyz`），以及可选的 CP2K 主输出 `.out`（自动读取电子数、UKS 自旋电子数、smearing 温度和参考费米能）。在软件内切到 **「Γ 点模式（无 k 点）」** 页选择该文件夹即可。

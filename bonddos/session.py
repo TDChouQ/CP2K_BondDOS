@@ -106,6 +106,27 @@ class BondSession:
         self.pop_m = self.pop_l = None
         return self.system
 
+    def load_gamma(self, folder, periodic="XYZ", electrons=None, max_unocc_ev=None, smear_temp_k=None,
+                   triangle="FULL", progress=None):
+        """Load a Gamma-only (no &KPOINTS) CP2K folder by solving HC=SCe directly."""
+        from .gamma import gamma_extra_checks, load_gamma_system
+        self.system = load_gamma_system(
+            folder, periodic=periodic, electrons=electrons, max_unocc_ev=max_unocc_ev,
+            smear_temp_k=smear_temp_k, triangle=triangle,
+            progress=(lambda f, t: progress(0.8 * f, t)) if progress else None,
+        )
+        self.inputs = {"gamma_dir": str(folder), "periodic": periodic, "triangle": triangle, "mode": "gamma"}
+        self.system.validate(progress=(lambda f, t: progress(0.8 + 0.15 * f, t)) if progress else None)
+        self.system.checks.extend(gamma_extra_checks(self.system))
+        self.notes = resolve_wrap_ambiguity(self.system)
+        self.gauge = {"available": False, "reason": "Γ 点模式无多 k 点网格（所有键按 PAIR 合计）"}
+        if progress:
+            progress(1.0, "Γ 点数据加载完成")
+        self.update_reference()
+        self.results = []
+        self.pop_m = self.pop_l = None
+        return self.system
+
     def update_reference(self):
         s = self.settings
         self.eref, self.eref_note = self.system.reference_energy(s.eref_mode, s.eref_value)
@@ -126,6 +147,8 @@ class BondSession:
             "vbm": vbm, "cbm": cbm, "gap": (cbm - vbm) if (vbm is not None and cbm is not None) else None,
             "partial": partial, "electrons": d.electrons(), "eref": self.eref, "eref_note": self.eref_note,
             "use_real_wfn": d.use_real_wfn, "warnings": sysm.warnings + self.notes,
+            "is_gamma_only": bool(getattr(sysm, "is_gamma_only", False)),
+            "gamma_dir": getattr(sysm, "gamma_dir", None),
         }
 
     # ---------------------------------------------------------- bonds
@@ -496,11 +519,18 @@ def session_from_config(cfg, progress=None):
     else:
         s.eref_mode = "manual"
         s.eref_value = float(ef)
-    ks_dir = rel(cfg.get("KS_DIR")) if cfg.get("KS_DIR") else None
-    electrons = float(cfg["ELECTRONS"]) if "ELECTRONS" in cfg else None
-    sess.load(rel(cfg["MOKP"]), ks_dir, cfg.get("KS_PATTERN"), cfg.get("CSR_TRIANGLE", "FULL"),
-              cfg.get("PERIODIC", "XYZ"), electrons, progress)
-    mode = cfg.get("MODE", "IMAGE").upper()
+    if "GAMMA_DIR" in cfg and "MOKP" not in cfg:
+        electrons = cfg.get("ELECTRONS")
+        max_unocc = float(cfg["MAX_UNOCC_EV"]) if "MAX_UNOCC_EV" in cfg else None
+        sess.load_gamma(rel(cfg["GAMMA_DIR"]), cfg.get("PERIODIC", "XYZ"), electrons=electrons,
+                        max_unocc_ev=max_unocc, triangle=cfg.get("CSR_TRIANGLE", "FULL"), progress=progress)
+        mode = cfg.get("MODE", "PAIR").upper()
+    else:
+        ks_dir = rel(cfg.get("KS_DIR")) if cfg.get("KS_DIR") else None
+        electrons = float(cfg["ELECTRONS"]) if "ELECTRONS" in cfg else None
+        sess.load(rel(cfg["MOKP"]), ks_dir, cfg.get("KS_PATTERN"), cfg.get("CSR_TRIANGLE", "FULL"),
+                  cfg.get("PERIODIC", "XYZ"), electrons, progress)
+        mode = cfg.get("MODE", "IMAGE").upper()
     reqs = [BondRequest.parse(b, mode) for b in cfg["BOND"]]
     auto = None
     if "AUTO_BONDS" in cfg:
@@ -516,11 +546,15 @@ def session_from_config(cfg, progress=None):
 def write_config(path, sess: BondSession, bonds_text: list[str], auto=None, prefix="results/CP2K"):
     s = sess.settings
     inp = sess.inputs
-    lines = ["# cohp.in written by CP2K-BondDOS", f"MOKP = {inp.get('mokp')}"]
-    if inp.get("ks_dir"):
-        lines.append(f"KS_DIR = {inp['ks_dir']}")
-    if inp.get("ks_set"):
-        lines.append(f"KS_PATTERN = {inp['ks_set']}")
+    if inp.get("mode") == "gamma":
+        lines = ["# cohp.in written by CP2K-BondDOS (Gamma mode)", f"GAMMA_DIR = {inp.get('gamma_dir')}",
+                 "MODE = PAIR"]
+    else:
+        lines = ["# cohp.in written by CP2K-BondDOS", f"MOKP = {inp.get('mokp')}"]
+        if inp.get("ks_dir"):
+            lines.append(f"KS_DIR = {inp['ks_dir']}")
+        if inp.get("ks_set"):
+            lines.append(f"KS_PATTERN = {inp['ks_set']}")
     lines += [f"PERIODIC = {inp.get('periodic', 'XYZ')}", f"CSR_TRIANGLE = {inp.get('triangle', 'FULL')}",
               f"COHP_BASIS = {s.basis.upper()}", f"COHP_GAUGE = {s.cohp_gauge.upper()}", f"COOP = {'T' if 'coop' in s.quantities else 'F'}",
               f"COBI = {'T' if 'cobi' in s.quantities else 'F'}", f"ORBITAL_RESOLUTION = {s.resolution.upper()}",
