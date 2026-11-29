@@ -11,3 +11,5 @@ results/
 !tests/fixtures/*
 !tests/fixtures/**
 .venv-linux/
+_try_dist/
+_try_build/

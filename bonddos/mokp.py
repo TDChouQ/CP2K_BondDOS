@@ -352,6 +352,68 @@ def read_mokp(path, progress=None, keep_coefficients=True) -> MOKPData:
     return data
 
 
+def read_mokp_structure(path) -> tuple[np.ndarray, list[Atom]]:
+    """Lightweight reader that extracts only cell vectors (Å) and ATOM_LIST from a .mokp file."""
+    path = Path(path)
+    if not path.is_file():
+        raise MOKPError(f"找不到 MO_KP 文件: {path}")
+    header = {}
+    cell_rows = []
+    atoms = []
+    section = None
+    length_unit = "bohr"
+
+    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            s = line.strip()
+            if not s:
+                continue
+            if s.startswith("#"):
+                tu = s[1:].strip().upper()
+                if tu.startswith("ALL ENERGIES"):
+                    length_unit = "angstrom" if "ANGSTROM" in tu else "bohr"
+                elif tu.startswith("DIMENSIONS"):
+                    nums = [int(x) for x in re.findall(r"-?\d+", tu.split("=", 1)[1])]
+                    header["natom"] = nums[0]
+                elif tu.startswith("CELL_VECTORS"):
+                    section = "cell"
+                elif tu.startswith("ATOM_LIST"):
+                    section = "atoms"
+                elif tu.startswith(("KPOINT_LIST", "AO_LIST", "GTO_BASIS", "BEGIN_KPOINT_SPIN", "END_OF_FILE")):
+                    section = None
+                    if "natom" in header and len(cell_rows) == 3 and len(atoms) == header["natom"]:
+                        break
+                else:
+                    section = None
+                continue
+            if section == "cell":
+                cell_rows.append([float(x) for x in s.split()[:3]])
+                if len(cell_rows) == 3:
+                    section = None
+            elif section == "atoms":
+                atoms.append(s.split())
+                if "natom" in header and len(atoms) == header["natom"]:
+                    section = None
+                    if len(cell_rows) == 3:
+                        break
+
+    if "natom" not in header:
+        raise MOKPError("不是有效的 CP2K MO_KP 文件（缺少 DIMENSIONS 行）")
+    if len(cell_rows) != 3:
+        raise MOKPError("MO_KP 文件缺少完整的 CELL_VECTORS")
+    if len(atoms) != header["natom"]:
+        raise MOKPError(f"ATOM_LIST 行数 {len(atoms)} 与 natom={header['natom']} 不符")
+
+    scale = 1.0 if length_unit == "angstrom" else BOHR_ANG
+    cell = np.array(cell_rows, dtype=float) * scale
+    at = []
+    for p in atoms:
+        at.append(Atom(index=int(p[0]), element=p[1], z_nuc=int(p[2]), z_eff=float(p[3]),
+                       pos=np.array([float(p[4]), float(p[5]), float(p[6])], dtype=float) * scale,
+                       first_ao=int(p[7]), last_ao=int(p[8])))
+    return cell, at
+
+
 # ---------------------------------------------------------------- KS CSR files
 
 _KS_RE = re.compile(r"^(?P<prefix>.*?)KS_SPIN_(?P<spin>\d+)_K_(?P<k>\d+)(?P<suffix>.*)\.csr$", re.I)

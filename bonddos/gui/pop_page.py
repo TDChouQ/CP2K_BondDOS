@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QSplitter, QScrollArea, QLabel,
                                QPlainTextEdit, QCheckBox, QFileDialog, QTabWidget)
 
@@ -14,25 +14,32 @@ from ..plotting import draw_lines
 from ..population import PDOSGroup, gross_populations
 from .common import (PlotPanel, Worker, combo, make_table, set_row, fmt, group, form, last_dir, remember_dir,
                      error_box, dspin)
+from .loader import DataLoader, LoaderBar
 
 RES = [("总和", "total"), ("s/p/d/f", "l"), ("磁量子数 (px, dxy…)", "lm"), ("基组壳层", "shell")]
 METHODS = [("Mulliken", "mulliken"), ("Löwdin", "lowdin")]
 
 
 class PopPage(QWidget):
-    def __init__(self, session, log, status, parent=None):
+    pick_in_structure = Signal()
+
+    def __init__(self, loader: DataLoader, log, status, parent=None):
         super().__init__(parent)
-        self.session = session
+        self.loader = loader
+        self.session = loader.session
         self.log = log
         self.status = status
         self.worker = None
         self.series = []
+        self.loader_bar = LoaderBar(loader, auto_detect_ks=False)
 
         self.groups = QPlainTextEdit()
         self.groups.setPlaceholderText("每行一组：名称: 原子选择\n例如\nW: W\nO_桥: 3,5,7-9\nFe1: 1")
         self.groups.setMaximumHeight(130)
         b_each = QPushButton("每种元素一组")
         b_each.clicked.connect(self.fill_elements)
+        b_pick = QPushButton("在结构图中点选…")
+        b_pick.clicked.connect(self.pick_in_structure.emit)
         self.res = combo(RES, 1)
         self.method = combo(METHODS)
         self.tdos = QCheckBox("同时绘制总 DOS")
@@ -56,13 +63,16 @@ class PopPage(QWidget):
 
         gl = QVBoxLayout()
         gl.addWidget(self.groups)
-        gl.addWidget(b_each)
+        gh = QHBoxLayout()
+        gh.addWidget(b_each)
+        gh.addWidget(b_pick)
+        gl.addLayout(gh)
         gl.addLayout(form(("轨道分解", self.res), ("投影方法", self.method), ("统计能区", [self.smin, "~", self.smax])))
         for w in (self.tdos, self.occ, self.mirror):
             gl.addWidget(w)
         gl.addWidget(self.b_pdos)
-        note = QLabel("能量网格、展宽和能量零点沿用“k 点成键”页的设置。原子分辨 PDOS 直接由 MO_KP 的系数与 S(k) "
-                      "投影得到，无需在 CP2K 中把目标原子拆成单独 KIND。Mulliken 单轨道权重可略为负。")
+        note = QLabel("在顶部读取 .mokp 即可计算（无需 KS 矩阵）。能量网格、展宽和能量零点沿用“k 点成键”页的设置。"
+                      "原子分辨 PDOS 直接由 MO_KP 的系数与 S(k) 投影得到，无需在 CP2K 中拆成单独 KIND。")
         note.setWordWrap(True)
         note.setStyleSheet("color:#666;")
         gl.addWidget(note)
@@ -106,8 +116,11 @@ class PopPage(QWidget):
         split.addWidget(scroll)
         split.addWidget(right)
         split.setStretchFactor(1, 1)
-        lay = QHBoxLayout(self)
-        lay.addWidget(split)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(2)
+        lay.addWidget(self.loader_bar)
+        lay.addWidget(split, 1)
 
     def on_loaded(self):
         if not self.groups.toPlainText().strip():
@@ -116,6 +129,13 @@ class PopPage(QWidget):
         self.gross.setRowCount(0)
         self.series = []
         self.stats.setRowCount(0)
+
+    def append_group_line(self, line: str):
+        line = line.strip()
+        if not line:
+            return
+        cur = self.groups.toPlainText().rstrip()
+        self.groups.setPlainText(f"{cur}\n{line}" if cur else line)
 
     def fill_elements(self):
         if self.session.system is None:
@@ -163,7 +183,7 @@ class PopPage(QWidget):
     def run_pdos(self):
         s = self.session
         if s.system is None:
-            error_box(self, "尚未读取数据", "请先在“k 点成键”页读取 MO_KP 文件")
+            error_box(self, "尚未读取数据", "请先读取 .mokp（本页顶部即可）")
             return
         if not s.system.has_S:
             error_box(self, "缺少重叠矩阵", "MO_KP 需使用 AO_EXPORT_TYPE OVERLAP_MATRIX")
@@ -217,7 +237,7 @@ class PopPage(QWidget):
     def run_charges(self):
         s = self.session
         if s.system is None:
-            error_box(self, "尚未读取数据", "请先在“k 点成键”页读取 MO_KP 文件")
+            error_box(self, "尚未读取数据", "请先读取 .mokp（本页顶部即可）")
             return
 
         def job(progress, cancel):

@@ -8,15 +8,16 @@ import numpy as np
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLineEdit, QSplitter, QScrollArea,
                                QFileDialog, QLabel, QCheckBox, QTextBrowser, QTableWidgetItem, QComboBox,
-                               QProgressBar, QTabWidget, QAbstractItemView, QMessageBox)
+                               QProgressBar, QTabWidget, QAbstractItemView)
 
 from ..bonding import QLABEL
 from ..mokp import find_ks_sets
-from ..session import BondSession, BondRequest, write_config, parse_config
+from ..session import BondRequest, write_config, parse_config
 from ..constants import FWHM_PER_SIGMA
 from ..plotting import draw_cohp
 from .common import (PlotPanel, Worker, dspin, combo, make_table, set_row, fmt, group, form, last_dir,
-                     remember_dir, error_box)
+                     remember_dir, error_box, info_box)
+from .loader import DataLoader, LoaderBar
 
 BASES = [("直接 Gaussian AO（默认）", "ao"), ("Löwdin 正交化（ICOHP 数值偏大，仅定性）", "lowdin")]
 GAUGES = [("共价键能 E_cov：H − ½(ε_μ+ε_ν)S（默认，平移不变）", "ecov"),
@@ -32,42 +33,36 @@ PERIODIC = ["XYZ", "XY", "XZ", "YZ", "X", "Y", "Z", "NONE"]
 
 class CohpPage(QWidget):
     loaded = Signal()
+    pick_in_structure = Signal()
+    bond_highlighted = Signal(object)
 
-    def __init__(self, session: BondSession, log, status, parent=None):
+    def __init__(self, loader: DataLoader, log, status, parent=None):
         super().__init__(parent)
-        self.session = session
+        self.loader = loader
+        self.session = loader.session
         self.log = log
         self.status = status
         self.worker = None
 
-        # ---------------- inputs
-        self.mokp = QLineEdit()
-        self.mokp.setPlaceholderText("cohp_mo-1_0.mokp")
-        b_mokp = QPushButton("浏览…")
-        b_mokp.clicked.connect(self.pick_mokp)
-        self.ksdir = QLineEdit()
-        self.ksdir.setPlaceholderText("KS_CSR_WRITE 输出的 *.csr 所在文件夹（可选）")
-        b_ks = QPushButton("浏览…")
-        b_ks.clicked.connect(self.pick_ksdir)
+        # ---------------- top shared loader + inputs
+        self.loader_bar = LoaderBar(loader, auto_detect_ks=True, options_provider=self._load_options)
+        self.mokp = self.loader_bar.mokp
+        self.ksdir = self.loader_bar.ksdir
         self.ksset = QComboBox()
-        self.ksdir.editingFinished.connect(self.refresh_sets)
+        self.loader.paths_changed.connect(lambda _m, _k: self.refresh_sets())
         self.periodic = combo(PERIODIC)
         self.triangle = combo([("自动识别（完整矩阵或上三角）", "FULL"), ("上三角 (UPPER_TRIANGULAR T)", "UPPER")])
         self.electrons = QLineEdit()
         self.electrons.setPlaceholderText("可选，用于核对")
-        b_load = QPushButton("读取并检查数据")
-        b_load.setObjectName("primary")
-        b_load.clicked.connect(self.load)
         b_demo = QPushButton("生成演示数据…")
         b_demo.clicked.connect(self.make_demo)
         b_imp = QPushButton("导入 cohp.in…")
         b_imp.clicked.connect(self.import_config)
-        inp = form(("MO_KP 文件", [self.mokp, b_mokp]), ("KS 文件夹", [self.ksdir, b_ks]), ("KS 文件组", self.ksset),
-                   ("周期方向", self.periodic), ("CSR 存储", self.triangle), ("预期电子数", self.electrons))
+        inp = form(("KS 文件组", self.ksset), ("周期方向", self.periodic),
+                   ("CSR 存储", self.triangle), ("预期电子数", self.electrons))
         il = QVBoxLayout()
         il.addLayout(inp)
         h = QHBoxLayout()
-        h.addWidget(b_load)
         h.addWidget(b_imp)
         h.addWidget(b_demo)
         il.addLayout(h)
@@ -109,6 +104,8 @@ class CohpPage(QWidget):
         b_del = QPushButton("删除所选")
         b_del.clicked.connect(lambda: [self.bonds.removeRow(r.row()) for r in
                                        sorted(self.bonds.selectionModel().selectedRows(), key=lambda x: -x.row())])
+        b_pick = QPushButton("在结构图中点选…")
+        b_pick.clicked.connect(self.pick_in_structure.emit)
         self.auto = QCheckBox("自动搜索距离范围内的所有键（类 LOBSTER cohpGenerator）")
         self.dmin = dspin(1.0, 0, 20, 0.1, 2, " Å")
         self.dmax = dspin(3.0, 0, 20, 0.1, 2, " Å")
@@ -123,6 +120,7 @@ class CohpPage(QWidget):
         h.addWidget(b_add)
         h.addWidget(b_del)
         bl.addLayout(h)
+        bl.addWidget(b_pick)
         bl.addWidget(self.bonds)
         bl.addWidget(self.auto)
         bl.addLayout(form(("距离", [self.dmin, "~", self.dmax]), ("元素", [self.el_a, "–", self.el_b])))
@@ -220,26 +218,35 @@ class CohpPage(QWidget):
         split.addWidget(scroll)
         split.addWidget(right)
         split.setStretchFactor(1, 1)
-        lay = QHBoxLayout(self)
-        lay.addWidget(split)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(2)
+        lay.addWidget(self.loader_bar)
+        lay.addWidget(split, 1)
         self.summary.setHtml(WELCOME)
 
     # ------------------------------------------------------------------ inputs
+    def _load_options(self):
+        kset = self.ksset.currentData()
+        ks_text = self.ksdir.text().strip()
+        el = self.electrons.text().strip()
+        try:
+            electrons = float(el) if el else None
+        except ValueError:
+            electrons = None
+        return {
+            "ks_set": kset if (ks_text and kset is not None) else (False if ks_text and self.ksset.count() > 0 else None),
+            "triangle": self.triangle.currentData(),
+            "periodic": self.periodic.currentText(),
+            "electrons": electrons,
+            "before_load": self._apply_settings,
+        }
+
     def pick_mokp(self):
-        p, _ = QFileDialog.getOpenFileName(self, "选择 MO_KP 文件", last_dir(), "MO_KP (*.mokp);;所有文件 (*)")
-        if p:
-            remember_dir(p)
-            self.mokp.setText(p)
-            if not self.ksdir.text():
-                self.ksdir.setText(str(Path(p).parent))
-            self.refresh_sets()
+        self.loader_bar.pick_mokp()
 
     def pick_ksdir(self):
-        d = QFileDialog.getExistingDirectory(self, "选择 KS CSR 文件夹", last_dir())
-        if d:
-            remember_dir(d)
-            self.ksdir.setText(d)
-            self.refresh_sets()
+        self.loader_bar.pick_ksdir()
 
     def refresh_sets(self):
         self.ksset.clear()
@@ -305,37 +312,19 @@ class CohpPage(QWidget):
             self.worker.cancel()
 
     def load(self):
-        mokp = self.mokp.text().strip()
-        if not mokp or not Path(mokp).is_file():
-            error_box(self, "缺少文件", "请选择 MO_KP (.mokp) 文件")
-            return
-        try:
-            self._apply_settings()
-        except ValueError as e:
-            error_box(self, "设置有误", str(e))
-            return
-        ks = self.ksdir.text().strip() or None
-        kset = self.ksset.currentData()
-        el = self.electrons.text().strip()
-        try:
-            electrons = float(el) if el else None
-        except ValueError:
-            electrons = None
-        per = self.periodic.currentText()
-        tri = self.triangle.currentData()
+        self.loader_bar.trigger_load()
 
-        def job(progress, cancel):
-            self.session.load(mokp, ks if kset else None, kset, tri, per, electrons, progress)
-            return True
-        self._start(job, self._loaded, "正在读取 MO_KP / KS 文件…")
-
-    def _loaded(self, _):
+    def on_loaded(self, emit_signal: bool = False):
         self.progress.setValue(1000)
         self.status("数据已读取")
         self.show_summary()
         self.results.setRowCount(0)
         self.log(f"[COHP] 已读取 {self.mokp.text()}")
-        self.loaded.emit()
+        if emit_signal:
+            self.loaded.emit()
+
+    def _loaded(self, _=True):
+        self.on_loaded(emit_signal=True)
 
     def show_summary(self):
         s = self.session
@@ -344,10 +333,19 @@ class CohpPage(QWidget):
         rows.append(f"<h3>{html.escape(info['formula'])} · {info['atoms']} 原子</h3>")
         gap = "—" if info["gap"] is None else f"{info['gap']:.4f} eV"
         rows.append("<table cellpadding=3>")
+        avail = []
+        if s.system.has_H:
+            avail.append("COHP")
+        if s.system.has_S:
+            avail += ["COOP", "COBI", "电荷", "原子 PDOS"]
+        avail_txt = "、".join(avail) if avail else "无（缺少 H 和 S）"
+        if not s.system.has_H and s.system.has_S:
+            avail_txt += " <span style='color:#b35900'>（缺 KS 矩阵，COHP 不可用）</span>"
         for k, v in [("AO / MO", f"{info['nao']} / {info['nmo']}"), ("k 点", f"{info['nkp']}（网格 {info['mesh']}，"
                      f"{'完整等权网格' if info['full_mesh'] else '<b style=color:#c0392b>非完整网格</b>'}）"),
                      ("自旋", "限制性 (RKS)" if info["nspins"] == 1 else "非限制性 (UKS)"),
                      ("哈密顿量", info["H"]), ("重叠矩阵 S(k)", "有" if info["S"] else "无"),
+                     ("可用分析", avail_txt),
                      ("电子数 Σwf", f"{info['electrons']:.6f}"),
                      ("VBM / CBM / 带隙", f"{fmt(info['vbm'])} / {fmt(info['cbm'])} eV / {gap}"),
                      ("部分占据（金属/展宽）", "是" if info["partial"] else "否"),
@@ -373,6 +371,18 @@ class CohpPage(QWidget):
         self.tabs.setCurrentIndex(0)
 
     # ------------------------------------------------------------------ bonds
+    def append_bond_text(self, text: str) -> bool:
+        t = text.strip()
+        if not t:
+            return False
+        BondRequest.parse(t)
+        if t in self.bond_texts():
+            return False
+        r = self.bonds.rowCount()
+        self.bonds.insertRow(r)
+        self.bonds.setItem(r, 0, QTableWidgetItem(t))
+        return True
+
     def add_bond(self):
         t = self.bond_edit.text().strip()
         if not t:
@@ -470,6 +480,7 @@ class CohpPage(QWidget):
         else:
             self.orbtable.setRowCount(0)
         self.channel.blockSignals(False)
+        self.bond_highlighted.emit(sel[0].bond if len(sel) == 1 else None)
         self.redraw()
 
     def fill_orbitals(self, r):
@@ -561,7 +572,7 @@ class CohpPage(QWidget):
         self.progress.setValue(1000)
         self.status(f"已导出 {len(files)} 个文件")
         self.log("[COHP] 导出:\n  " + "\n  ".join(str(f) for f in files))
-        QMessageBox.information(self, "导出完成", f"已写出 {len(files)} 个文件到\n{d}\n\n"
+        info_box(self, "导出完成", f"已写出 {len(files)} 个文件到\n{d}\n\n"
                                 "包含 CSV 表格、JSON 报告，以及 COHPCAR/ICOHPLIST/COBICAR/ICOBILIST/"
                                 "COOPCAR/ICOOPLIST/CHARGE/GROSSPOP/DOSCAR.lobster 与 POSCAR。")
 
@@ -592,15 +603,13 @@ class CohpPage(QWidget):
         def rel(x):
             q = Path(x)
             return str(q if q.is_absolute() else (base / q).resolve())
-        if "MOKP" in cfg:
-            self.mokp.setText(rel(cfg["MOKP"]))
-        if "KS_DIR" in cfg:
-            self.ksdir.setText(rel(cfg["KS_DIR"]))
-            self.refresh_sets()
-            if cfg.get("KS_PATTERN"):
-                i = self.ksset.findData(cfg["KS_PATTERN"])
-                if i >= 0:
-                    self.ksset.setCurrentIndex(i)
+        mokp_str = rel(cfg["MOKP"]) if "MOKP" in cfg else self.mokp.text()
+        ks_str = rel(cfg["KS_DIR"]) if "KS_DIR" in cfg else ""
+        self.loader.set_paths(mokp_str, ks_str)
+        if ks_str and cfg.get("KS_PATTERN"):
+            i = self.ksset.findData(cfg["KS_PATTERN"])
+            if i >= 0:
+                self.ksset.setCurrentIndex(i)
         if "PERIODIC" in cfg:
             self.periodic.setCurrentText(cfg["PERIODIC"].upper())
         self.basis.setCurrentIndex(1 if cfg.get("COHP_BASIS", "AO").upper().startswith("L") else 0)
@@ -648,9 +657,7 @@ class CohpPage(QWidget):
         except Exception as e:
             error_box(self, "生成失败", str(e))
             return
-        self.mokp.setText(str(folder / "cohp_mo-1_0.mokp"))
-        self.ksdir.setText(str(folder))
-        self.refresh_sets()
+        self.loader.set_paths(str(folder / "cohp_mo-1_0.mokp"), str(folder))
         self.bonds.setRowCount(0)
         for t in ("1 2 ORB", "2 3 ALL", "1 2 PAIR"):
             r = self.bonds.rowCount()

@@ -234,8 +234,10 @@ def test_cli_pdos_cohp_plots_headless(tmp_path, monkeypatch):
     (folder / "c.in").write_text("MOKP = cohp_mo-1_0.mokp\nKS_DIR = .\nBOND = 1 2\nOUTPUT_PREFIX = r/X\n")
     assert cli.main(["cohp", str(folder / "c.in"), "--plot"]) == 0
     assert (folder / "r" / "X_COHP.png").stat().st_size > 0 and (folder / "r" / "ICOHPLIST.lobster").exists()
+    for mod_name in list(sys.modules):
+        if mod_name == "PySide6" or mod_name.startswith("PySide6.") or mod_name == "bonddos.gui" or mod_name.startswith("bonddos.gui."):
+            monkeypatch.delitem(sys.modules, mod_name, raising=False)
     monkeypatch.setitem(sys.modules, "PySide6", None)          # no GUI toolkit installed
-    monkeypatch.delitem(sys.modules, "bonddos.gui.app", raising=False)
     assert cli.main([]) == 0                                   # prints the help instead of crashing
 
 

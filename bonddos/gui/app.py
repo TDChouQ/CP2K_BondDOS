@@ -14,7 +14,9 @@ from ..session import BondSession
 from .common import app_icon, resource_path
 from .dos_page import DosPage
 from .cohp_page import CohpPage
+from .loader import DataLoader
 from .pop_page import PopPage
+from .structure_page import StructurePage
 
 QSS = """
 QMainWindow, QWidget { background: #f6f7f9; color: #1f2328; font-size: 10pt; }
@@ -58,9 +60,16 @@ class MainWindow(QMainWindow):
         self.setStatusBar(QStatusBar())
 
         self.dos = DosPage(self.log)
-        self.cohp = CohpPage(self.session, self.log, self.status)
-        self.pop = PopPage(self.session, self.log, self.status)
+        self.loader = DataLoader(self.session, self.log, self.status, self)
+        self.cohp = CohpPage(self.loader, self.log, self.status)
+        self.pop = PopPage(self.loader, self.log, self.status)
+        self.structure = StructurePage(self.loader, self.cohp, self.pop, self.log, self.status)
+        self.loader.loaded.connect(lambda: self.cohp.on_loaded(emit_signal=False))
+        self.loader.loaded.connect(self.pop.on_loaded)
+        self.loader.loaded.connect(self.structure.on_loaded)
         self.cohp.loaded.connect(self.pop.on_loaded)
+        self.cohp.loaded.connect(self.structure.on_loaded)
+        self.cohp.bond_highlighted.connect(self.structure.set_highlighted_bond)
         self.methods = QTextBrowser()
         self.methods.setOpenExternalLinks(True)
         doc = Path(resource_path("docs/方法说明.md"))
@@ -83,11 +92,14 @@ class MainWindow(QMainWindow):
         self.nav.setFixedWidth(190)
         self.nav.setIconSize(QSize(20, 20))
         pages = [("态密度 DOS / PDOS", self.dos), ("k 点成键 COHP", self.cohp), ("电荷与原子 PDOS", self.pop),
-                 ("CP2K 输入设置", self.cp2k_doc), ("方法说明", self.methods), ("运行日志", self.log_view)]
+                 ("结构 / 选原子", self.structure), ("CP2K 输入设置", self.cp2k_doc), ("方法说明", self.methods),
+                 ("运行日志", self.log_view)]
         for name, w in pages:
             QListWidgetItem(name, self.nav)
             self.stack.addWidget(w)
         self.nav.currentRowChanged.connect(self.stack.setCurrentIndex)
+        self.cohp.pick_in_structure.connect(lambda: self.nav.setCurrentRow(3))
+        self.pop.pick_in_structure.connect(lambda: self.nav.setCurrentRow(3))
         self.nav.setCurrentRow(0)
 
         side = QWidget()
@@ -127,6 +139,14 @@ class MainWindow(QMainWindow):
     def status(self, text):
         self.statusBar().showMessage(str(text))
 
+    def closeEvent(self, event):
+        self.loader.wait_idle(5000)
+        for page in (self.cohp, self.pop):
+            w = getattr(page, "worker", None)
+            if w is not None and w.isRunning():
+                w.wait(5000)
+        super().closeEvent(event)
+
 
 def run_gui():
     if sys.platform == "win32":
@@ -136,6 +156,8 @@ def run_gui():
         except Exception:
             pass
     app = QApplication.instance() or QApplication(sys.argv)
+    from .structure_view import ensure_ui_fonts
+    ensure_ui_fonts()
     app.setWindowIcon(app_icon())
     app.setFont(QFont("Microsoft YaHei UI", 9))
     app.setStyleSheet(QSS)

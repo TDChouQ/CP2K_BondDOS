@@ -10,7 +10,7 @@ os.environ.setdefault("QT_API", "pyside6")
 
 from PySide6.QtCore import QThread, Signal, Qt, QSettings  # noqa: E402
 from PySide6.QtGui import QIcon  # noqa: E402
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QDoubleSpinBox,  # noqa: E402
+from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QDoubleSpinBox,  # noqa: E402
                                QSpinBox, QCheckBox, QFileDialog, QMessageBox, QGroupBox, QFormLayout,
                                QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QSizePolicy,
                                QToolButton, QComboBox, QLineEdit)
@@ -54,7 +54,20 @@ def remember_dir(path, key="last_dir"):
     settings().setValue(key, str(p if p.is_dir() else p.parent))
 
 
+DIALOG_LOG: list[tuple[str, str, str]] = []
+
+
+def _suppress_dialogs() -> bool:
+    if os.environ.get("BONDDOS_NO_DIALOG") == "1":
+        return True
+    app = QApplication.instance()
+    return app is not None and app.platformName() == "offscreen"
+
+
 def error_box(parent, title, text, detail=None):
+    if _suppress_dialogs():
+        DIALOG_LOG.append(("warning", str(title), str(text)))
+        return
     box = QMessageBox(parent)
     box.setIcon(QMessageBox.Icon.Warning)
     box.setWindowTitle(title)
@@ -62,6 +75,13 @@ def error_box(parent, title, text, detail=None):
     if detail:
         box.setDetailedText(detail)
     box.exec()
+
+
+def info_box(parent, title, text):
+    if _suppress_dialogs():
+        DIALOG_LOG.append(("info", str(title), str(text)))
+        return
+    QMessageBox.information(parent, title, text)
 
 
 def dspin(value, lo, hi, step=0.1, decimals=3, suffix=""):

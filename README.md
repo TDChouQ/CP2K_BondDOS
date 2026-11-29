@@ -5,6 +5,7 @@ CP2K BondDOS 是面向 CP2K 2026.2+ 的电子结构后处理软件（Windows 图
 | 功能 | 说明 |
 |---|---|
 | 自动搜索全部键 | 按距离范围（可限定元素）列出所有原子对与周期镜像，一次算出 ICOHP/ICOOP/ICOBI 总表（类 LOBSTER cohpGenerator） |
+| 结构可视化与点选原子 | 图形界面内置 3D 晶体视图（CP2K 原始原子编号），点选原子测距/测角并一键送入 COHP 键定义与 PDOS 原子组 |
 | COBI / ICOBI 键级 | Löwdin 表象为 Wiberg 型（与 LOBSTER 定义一致），AO 表象为 Mayer 型 |
 | 电荷与布居 | Mulliken / Löwdin 原子电荷、UKS 磁矩、逐轨道布居（GROSSPOP） |
 | 原子分辨 k 点 PDOS | 由 MO_KP 直接投影到任意原子/原子组及 s/p/d/f、px/dxy…，**无需拆分 KIND** |
@@ -47,7 +48,7 @@ python main.py template --uks --smear --mesh 3 3 3   # 打印可直接粘贴的�
 
 > 国内网络若 pip 很慢，可先执行 `pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple` 再双击打包脚本。
 
-## 二、三个工作页
+## 二、四个工作页
 
 ### 1. 态密度 DOS / PDOS（CP2K 原生 `.dos/.pdos`）
 
@@ -79,6 +80,10 @@ python main.py template --uks --smear --mesh 3 3 3   # 打印可直接粘贴的�
 ### 3. 电荷与原子 PDOS
 
 需先在第 2 页读取 `.mokp`（KS 文件可无）。原子组每行写 `名称: 选择`，选择可以是元素符号或编号区间，如 `Fe_surf: 1-4,9`。能量网格、展宽、零点沿用第 2 页设置。
+
+### 4. 结构 / 选原子
+
+读入 `.mokp` 后（也可点「只打开结构」单独载入 `.mokp` 头部坐标）显示晶体结构与周期镜像：左键拖动旋转、右键/中键平移、滚轮缩放、左键单击多选原子（与右侧原子表双向同步），支持一键「→ 加为 COHP 键」与「→ 加为 PDOS 原子组」。
 
 ## 三、命令行（Linux 服务器或批处理）
 
