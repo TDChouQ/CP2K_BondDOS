@@ -5,8 +5,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
-# Validated categorical order (fixed, never cycled beyond 8 -> greyed "others")
-PALETTE = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"]
+# Categorical order: 8 primary colours, then 6 extra distinct ones (orbital-resolved PDOS of two
+# groups already needs ~11 lines); only beyond 14 series do lines fall back to grey "others".
+PALETTE = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948",
+           "#0b7285", "#9c6644", "#c2255c", "#5c940d", "#364fc7", "#e67700"]
 OVERFLOW = "#8c8c8c"
 INK = "#222222"
 MUTED = "#6b6b6b"
