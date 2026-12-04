@@ -435,7 +435,7 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if not argv:
         try:
-            from .gui.app import run_gui
+            from .gui.splash import run_gui   # light module: shows the loading window first
         except ImportError:        # headless install (Linux server): no PySide6
             build_parser().print_help()
             print("\n没有安装图形界面组件（PySide6）。无界面环境请直接使用上面的子命令；"

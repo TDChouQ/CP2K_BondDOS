@@ -7,11 +7,12 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QSize
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QListWidget,
-                               QListWidgetItem, QStackedWidget, QPlainTextEdit, QTextBrowser, QLabel, QStatusBar)
+                               QListWidgetItem, QStackedWidget, QPlainTextEdit, QTextBrowser, QLabel, QStatusBar,
+                               QSystemTrayIcon, QMenu)
 
 from .. import __version__, APP_TITLE
 from ..session import BondSession
-from .common import app_icon, resource_path
+from .common import app_icon, resource_path, task_events
 from .dos_page import DosPage
 from .cohp_page import CohpPage
 from .gamma_page import GammaPage
@@ -134,6 +135,9 @@ class MainWindow(QMainWindow):
         lay.addWidget(side)
         lay.addWidget(self.stack, 1)
         self.setCentralWidget(central)
+        self.tray = None
+        self._setup_tray()
+        task_events().finished.connect(self._on_task_finished)
         self.log(f"CP2K BondDOS {__version__} 启动")
 
     def log(self, text):
@@ -142,7 +146,55 @@ class MainWindow(QMainWindow):
     def status(self, text):
         self.statusBar().showMessage(str(text))
 
+    # ------------------------------------------------------------------ tray icon
+    def _setup_tray(self):
+        app = QApplication.instance()
+        if app is None or app.platformName() == "offscreen" or not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        tray = QSystemTrayIcon(app_icon(), self)
+        tray.setToolTip(f"{APP_TITLE}  v{__version__}")
+        menu = QMenu(self)
+        menu.addAction("显示主窗口", self.show_from_tray)
+        menu.addAction("运行日志", lambda: (self.show_from_tray(), self.nav.setCurrentRow(self.stack.count() - 1)))
+        menu.addSeparator()
+        menu.addAction("退出", self.close)
+        tray.setContextMenu(menu)
+        tray.activated.connect(self._on_tray_activated)
+        tray.messageClicked.connect(self.show_from_tray)
+        tray.show()
+        self.tray = tray
+
+    def _on_tray_activated(self, reason):
+        if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
+            if self.isVisible() and not self.isMinimized() and self.isActiveWindow():
+                self.showMinimized()
+            else:
+                self.show_from_tray()
+
+    def show_from_tray(self):
+        if self.isMinimized():
+            self.showNormal()
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def _on_task_finished(self, seconds: float, ok: bool):
+        """Background job done: notify from the tray if it took a while and the window is not in front."""
+        if self.tray is None or seconds < 3.0:
+            return
+        if self.isActiveWindow() and not self.isMinimized():
+            return
+        if ok:
+            msg = self.statusBar().currentMessage() or "后台任务已完成"
+            self.tray.showMessage("CP2K BondDOS · 已完成", f"{msg}（用时 {seconds:.0f} s）",
+                                  QSystemTrayIcon.MessageIcon.Information, 6000)
+        else:
+            self.tray.showMessage("CP2K BondDOS · 出错", "后台任务出错，详情见「运行日志」",
+                                  QSystemTrayIcon.MessageIcon.Warning, 8000)
+
     def closeEvent(self, event):
+        if self.tray is not None:
+            self.tray.hide()
         self.loader.wait_idle(5000)
         for page in (self.cohp, self.pop, self.gamma):
             w = getattr(page, "worker", None)
@@ -152,18 +204,6 @@ class MainWindow(QMainWindow):
 
 
 def run_gui():
-    if sys.platform == "win32":
-        try:
-            import ctypes
-            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("CP2K.BondDOS.1")
-        except Exception:
-            pass
-    app = QApplication.instance() or QApplication(sys.argv)
-    from .structure_view import ensure_ui_fonts
-    ensure_ui_fonts()
-    app.setWindowIcon(app_icon())
-    app.setFont(QFont("Microsoft YaHei UI", 9))
-    app.setStyleSheet(QSS)
-    w = MainWindow()
-    w.show()
-    return app.exec()
+    """Kept for compatibility; the launcher with the loading window lives in splash.py."""
+    from .splash import run_gui as _run
+    return _run()

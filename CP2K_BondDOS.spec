@@ -21,6 +21,11 @@ a = Analysis(["main.py"], pathex=["."], binaries=[], datas=datas,
                             "matplotlib.backends.backend_svg"],
              hookspath=[], runtime_hooks=[], excludes=excludes, noarchive=False)
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
-exe = EXE(pyz, a.scripts, a.binaries, a.zipfiles, a.datas, [],
+# Static image shown by the bootloader while the one-file exe unpacks; the program closes it
+# as soon as its animated loading window is up (bonddos/gui/splash.py). Regenerate the PNG with
+#   python -c "from bonddos.gui.splash import render_static_splash; render_static_splash('assets/splash.png')"
+splash = Splash("assets/splash.png", binaries=a.binaries, datas=a.datas,
+                text_pos=None, minify_script=True, always_on_top=False)
+exe = EXE(pyz, a.scripts, splash, splash.binaries, a.binaries, a.zipfiles, a.datas, [],
           name="CP2K_BondDOS", debug=False, strip=False, upx=False, runtime_tmpdir=None,
           console=False, icon="assets/app_icon.ico", version=None)

@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 import traceback
 from pathlib import Path
 
 os.environ.setdefault("QT_API", "pyside6")
 
-from PySide6.QtCore import QThread, Signal, Qt, QSettings  # noqa: E402
+from PySide6.QtCore import QObject, QThread, Signal, Qt, QSettings  # noqa: E402
 from PySide6.QtGui import QIcon  # noqa: E402
 from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QDoubleSpinBox,  # noqa: E402
                                QSpinBox, QCheckBox, QFileDialog, QMessageBox, QGroupBox, QFormLayout,
@@ -146,6 +147,22 @@ def fmt(x, nd=4):
         return str(x)
 
 
+class _TaskEvents(QObject):
+    """App-wide notice that a background Worker ended: (seconds, ok). Used for the tray notification."""
+    finished = Signal(float, bool)
+
+
+_TASK_EVENTS: _TaskEvents | None = None
+
+
+def task_events() -> _TaskEvents:
+    """Create on first use, from the GUI thread (the QObject must live there)."""
+    global _TASK_EVENTS
+    if _TASK_EVENTS is None:
+        _TASK_EVENTS = _TaskEvents()
+    return _TASK_EVENTS
+
+
 class Worker(QThread):
     """Run fn(progress=cb, cancel=cb) in a thread; emits progress / done / failed."""
     progressed = Signal(float, str)
@@ -163,12 +180,18 @@ class Worker(QThread):
         self._cancel = True
 
     def run(self):
+        t0 = time.perf_counter()
+        ok = True
         try:
             res = self.fn(*self.args, progress=lambda f, t: self.progressed.emit(float(f), str(t)),
                           cancel=lambda: self._cancel, **self.kwargs)
             self.done.emit(res)
         except Exception as e:
+            ok = False
             self.failed.emit(str(e), traceback.format_exc())
+        ev = _TASK_EVENTS
+        if ev is not None and not self._cancel:
+            ev.finished.emit(time.perf_counter() - t0, ok)
 
 
 class PlotPanel(QWidget):
