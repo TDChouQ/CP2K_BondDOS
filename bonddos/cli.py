@@ -1,70 +1,138 @@
 """Command line interface.
 
   CP2K_BondDOS                         -> start the GUI
-  CP2K_BondDOS cohp cohp.in [--check]  -> k-point COHP/COOP/COBI, charges, PDOS, LOBSTER files
-  CP2K_BondDOS pdos x.mokp --group "Mn: Mn" --group "O: 2,5-7"  -> atom/orbital PDOS, band centres, charges
-  CP2K_BondDOS dos *.pdos [options]    -> CP2K DOS/PDOS curves and band statistics
-  CP2K_BondDOS merge_pdos *.pdos       -> merged_pdos.dat
-  CP2K_BondDOS band_center *.pdos      -> band_center.dat
-  CP2K_BondDOS demo <folder>           -> synthetic MO_KP/KS test data
-  CP2K_BondDOS template [--uks --smear --mesh 3 3 3]  -> what to add to the CP2K input
+  CP2K_BondDOS inspect PATH [--json]   -> inspect folder/.mokp, checks, availability, suggested commands
+  CP2K_BondDOS bonds PATH --dmin A --dmax B [--json] -> neighbour list and coordination shells
+  CP2K_BondDOS cohp PATH_OR_CONFIG [options]         -> k-point or Gamma COHP/COOP/COBI, charges, PDOS, LOBSTER files
+  CP2K_BondDOS pdos PATH [--group ...]               -> atom/orbital PDOS, band centres, charges
+  CP2K_BondDOS charges PATH [--out FILE]             -> Mulliken/Löwdin charges (and UKS moments)
+  CP2K_BondDOS dos PATH... [options]                 -> CP2K DOS/PDOS curves and band statistics
+  CP2K_BondDOS merge_pdos PATH...                    -> merged_pdos.dat
+  CP2K_BondDOS band_center PATH...                   -> band_center.dat
+  CP2K_BondDOS gamma-check FOLDER                    -> check & diagonalise Gamma-only folder
+  CP2K_BondDOS demo FOLDER                           -> synthetic MO_KP/KS test data
+  CP2K_BondDOS template [--gamma --uks --smear ...]  -> what to add to the CP2K input
+  CP2K_BondDOS describe                              -> machine-readable CLI description (always JSON)
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
+import json
+import re
 import sys
+import traceback
 from pathlib import Path
 
 from . import __version__
 
 
-def _progress(f, text):
-    if not sys.stderr.isatty():      # redirected to a log file / job script: no carriage-return spam
-        return
-    sys.stderr.write(f"\r[{f * 100:5.1f}%] {text[:60]:60s}")
-    sys.stderr.flush()
+class _LazyAPI:
+    """bonddos.api, imported on first use.
+
+    The GUI start-up path goes through this module and must stay light: numpy and the analysis code are
+    loaded behind the splash window (see gui/splash.py).
+    """
+
+    def __getattr__(self, name):
+        from . import api as module
+        return getattr(module, name)
 
 
-def cmd_cohp(args):
-    from .session import parse_config, session_from_config
-    cfg = parse_config(args.config)
-    sess, reqs, auto = session_from_config(cfg, progress=_progress)
-    sys.stderr.write("\n")
-    info = sess.summary()
-    print(f"体系: {info['formula']}  原子 {info['atoms']}  AO {info['nao']}  MO {info['nmo']}  "
-          f"k 点 {info['nkp']} (网格 {info['mesh']})  自旋 {info['nspins']}  H: {info['H']}")
-    print(f"能量零点: {sess.eref:.6f} eV ({sess.eref_note})")
-    for c in sess.system.checks:
-        print(f"  [{'OK' if c.ok else '!!'}] {c.name}: {c.value:.3e} {c.note if not c.ok else ''}")
-    if sess.gauge.get("available"):
-        print(f"  相位约定检查: score(+)={sess.gauge['score_plus']:.3g} score(−)={sess.gauge['score_minus']:.3g} "
-              f"{'一致' if sess.gauge['consistent'] else '不一致!'}")
-    for w in info["mesh_messages"] + info["warnings"]:
-        print("  警告:", w)
-    if args.check:
-        return 0 if all(c.ok for c in sess.system.checks) else 2
-    res = sess.compute(reqs, auto, progress=_progress)
-    sys.stderr.write("\n")
-    for w in sess.notes:
-        if w not in info["warnings"]:
-            print("  警告:", w)
-    if sess.engine.gauge != "raw":
-        print(f"COHP 规范: {sess.engine.gauge.upper()}")
-    for i, r in enumerate(res, 1):
-        I = r.integrals
-        parts = [f"{k.upper()}={v['total']:.4f}" for k, v in I.items()]
-        print(f"{i:4d} {r.bond.label:28s} d={r.bond.length:.4f} Å  {'  '.join(parts)}  {r.status}")
-    prefix = cfg.get("OUTPUT_PREFIX", "results/CP2K")
-    out = Path(cfg["_dir"]) / prefix
-    written = sess.export(out.parent, out.name, lobster_files=cfg.get("LOBSTER_FILES", "T").upper().startswith("T"),
-                          progress=_progress)
-    sys.stderr.write("\n")
-    print(f"已写出 {len(written)} 个文件到 {out.parent}")
-    if args.plot:
-        for p in _save_cohp_plots(sess, out.parent, out.name):
-            print("图片 ->", p)
-    return 0
+api = _LazyAPI()
 
+_SUBCOMMANDS = (
+    "inspect", "bonds", "cohp", "charges", "pdos", "dos",
+    "merge_pdos", "band_center", "template", "gamma-check", "demo", "describe",
+)
+_COHP_CONFIG_ALLOWED_FLAGS = {"--check", "--plot", "--json", "--limit", "--no-files", "--debug", "-h", "--help"}
+
+
+class _ArgparseError(Exception):
+    pass
+
+
+class _JsonArgumentParser(argparse.ArgumentParser):
+    """ArgumentParser subclass that raises instead of exiting in JSON mode."""
+
+    json_mode: bool = False
+
+    def error(self, message):
+        if self.json_mode:
+            raise _ArgparseError(message)
+        super().error(message)
+
+
+def _set_parser_json_mode(parser: argparse.ArgumentParser, enabled: bool) -> None:
+    if isinstance(parser, _JsonArgumentParser):
+        parser.json_mode = enabled
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for sub in action.choices.values():
+                _set_parser_json_mode(sub, enabled)
+
+
+def _configure_streams() -> None:
+    """Prevent UnicodeEncodeError on non-UTF-8 piped stdout/stderr (e.g. Windows GBK)."""
+    for name in ("stdout", "stderr"):
+        stream = getattr(sys, name, None)
+        if stream is None or not hasattr(stream, "reconfigure"):
+            continue
+        try:
+            if hasattr(stream, "isatty") and stream.isatty():
+                continue
+            stream.reconfigure(errors="replace")
+        except Exception:
+            pass
+
+
+def _detect_command(argv: list[str]) -> str | None:
+    for tok in argv:
+        if tok == "--":
+            break
+        if tok.startswith("-"):
+            continue
+        return tok if tok in _SUBCOMMANDS else None
+    return None
+
+
+def _json_flag_last(argv: list[str]) -> list[str]:
+    """Accept --json / --debug before the subcommand too (`cp2k-bonddos --json inspect DIR`)."""
+    n = next((i for i, tok in enumerate(argv) if not tok.startswith("-")), len(argv))
+    front = [t for t in argv[:n] if t in ("--json", "--debug")]
+    if n == len(argv) or not front:
+        return argv
+    return [t for t in argv[:n] if t not in front] + argv[n:n + 1] + front + argv[n + 1:]
+
+
+def _fmt_check(value) -> str:
+    return "nan" if value is None else f"{value:.3e}"
+
+
+def _write_json(stream, payload: dict) -> None:
+    enc = (getattr(stream, "encoding", None) or "").lower().replace("-", "")
+    ensure_ascii = not enc.startswith("utf8")
+    text = json.dumps(api.sanitize_json(payload), ensure_ascii=ensure_ascii, allow_nan=False)
+    stream.write(text + "\n")
+    if hasattr(stream, "flush"):
+        stream.flush()
+
+
+def _progress_fn(json_mode: bool):
+    if json_mode:
+        return None
+
+    def _progress(f, text):
+        if not sys.stderr.isatty():      # redirected to a log file / job script: no carriage-return spam
+            return
+        sys.stderr.write(f"\r[{f * 100:5.1f}%] {text[:60]:60s}")
+        sys.stderr.flush()
+
+    return _progress
+
+
+# ------------------------------------------------------------------ plotting helpers
 
 def _legend_outside(fig):
     """Put one de-duplicated legend to the right of the first panel (keeps the curves unobstructed)."""
@@ -126,236 +194,525 @@ def _save_cohp_plots(sess, folder, prefix, max_bonds=8):
     return out
 
 
-def cmd_pdos(args):
-    """Atom / orbital resolved k-point PDOS, band descriptors and charges from a .mokp file (no GUI needed)."""
-    import csv
-    import numpy as np
-    from .kspace import parse_atom_selection
-    from .population import PDOSGroup, group_ao_channels, stick_weights
-    from .session import BondSession
-    from .spectra import stick_descriptors
-    sess = BondSession()
-    s = sess.settings
-    s.fwhm, s.emin, s.emax, s.de = args.fwhm, args.emin, args.emax, args.de
-    ref = args.ref.lower()
-    if ref in ("auto", "hoco", "midgap", "fermi"):
-        s.eref_mode = ref
-    else:
-        s.eref_mode, s.eref_value = "manual", float(ref)
-    if getattr(args, "gamma", False):
-        sess.load_gamma(args.mokp, periodic=args.periodic, electrons=getattr(args, "electrons", None),
-                        max_unocc_ev=getattr(args, "max_unocc_ev", None), progress=_progress)
-    else:
-        sess.load(args.mokp, None, periodic=args.periodic, progress=_progress)
-    sys.stderr.write("\n")
-    sysm, st = sess.system, sess.system.structure
-    info = sess.summary()
-    print(f"体系: {info['formula']}  AO {info['nao']}  MO {info['nmo']}  k 点 {info['nkp']} (网格 {info['mesh']})  自旋 {info['nspins']}")
-    print(f"能量零点: {sess.eref:.6f} eV ({sess.eref_note})")
-    for w in info["mesh_messages"] + info["warnings"]:
-        if "KS" not in w:            # H(k) is not needed for PDOS / charges
+def _save_pdos_plot(sess, grid, cur, names, args):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from .plotting import draw_lines, PlotStyle, apply_rc
+    apply_rc()
+    sysm = sess.system
+    spin_plot = {0: "alpha", 1: "beta"} if sysm.ns == 2 else {0: "none"}
+    want = [w.strip() for w in (args.plot_channels or "").split(",") if w.strip()]
+
+    def keep(n):
+        if n == "TDOS":
+            return args.tdos
+        if not want:
+            return True
+        ch = n.split("·", 1)[1] if "·" in n else "total"
+        return any(ch == w or (w != "total" and ch.startswith(w)) for w in want)
+
+    series = [dict(label=n, x=grid, y=cur[sp][n], spin=spin_plot[sp]) for sp in cur for n in names if keep(n)]
+    fig = plt.figure(figsize=(6.4, 4.2), dpi=150)
+    draw_lines(fig, series, PlotStyle(xmin=args.emin, xmax=args.emax))
+    _legend_outside(fig)
+    fig.savefig(args.plot, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+    return Path(args.plot)
+
+
+def _save_dos_plot(series, args):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from .plotting import draw_lines, PlotStyle, apply_rc
+    apply_rc()
+    fig = plt.figure(figsize=(6.4, 4.2), dpi=150)
+    draw_lines(
+        fig,
+        [dict(label=re.sub(r"\[(alpha|beta)\]", "", f"{s.name}·{s.channel}"), x=s.x, y=s.y, spin=s.spin)
+         for s in series],
+        PlotStyle(xmin=args.emin, xmax=args.emax),
+    )
+    _legend_outside(fig)
+    fig.savefig(args.plot, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+    return Path(args.plot)
+
+
+# ------------------------------------------------------------------ cohp flag guard
+
+def _explicit_cohp_flags(argv: list[str], parser: argparse.ArgumentParser) -> list[str]:
+    """Return option flags explicitly passed to `cohp` (respecting option argument counts)."""
+    try:
+        idx = argv.index("cohp") + 1
+    except ValueError:
+        return []
+    sub = None
+    for act in parser._actions:
+        if isinstance(act, argparse._SubParsersAction):
+            sub = act.choices.get("cohp")
+            break
+    if sub is None:
+        return []
+
+    opt_nargs: dict[str, int | str | None] = {}
+    for act in sub._actions:
+        for opt in act.option_strings:
+            opt_nargs[opt] = act.nargs
+
+    found: list[str] = []
+    i = idx
+    while i < len(argv):
+        tok = argv[i]
+        if tok == "--":
+            break
+        if tok.startswith("-"):
+            opt_name = tok.split("=", 1)[0]
+            has_eq = "=" in tok
+            if opt_name in opt_nargs:
+                found.append(opt_name)
+                nargs = opt_nargs[opt_name]
+                if not has_eq:
+                    if nargs == 0:
+                        pass
+                    elif isinstance(nargs, int):
+                        i += nargs
+                    elif nargs is None:
+                        i += 1
+                    elif nargs in ("+", "*"):
+                        while i + 1 < len(argv) and not argv[i + 1].startswith("-"):
+                            i += 1
+        i += 1
+    return found
+
+
+# ------------------------------------------------------------------ describe builder
+
+def _type_name(action: argparse.Action) -> str:
+    if isinstance(action, (argparse._StoreTrueAction, argparse._StoreFalseAction, argparse._CountAction)):
+        return "bool"
+    if action.type is int:
+        return "int"
+    if action.type is float:
+        return "float"
+    if action.type in (str, str.lower, str.upper):
+        return "str"
+    if callable(action.type):
+        return getattr(action.type, "__name__", "str")
+    return "str"
+
+
+def _describe_payload(parser: argparse.ArgumentParser) -> dict:
+    commands = []
+    for action in parser._actions:
+        if not isinstance(action, argparse._SubParsersAction):
+            continue
+        help_map = {ca.dest: ca.help for ca in action._choices_actions}
+        for name, sub in action.choices.items():
+            args_info = []
+            for a in sub._actions:
+                if isinstance(a, argparse._HelpAction):
+                    continue
+                is_pos = not a.option_strings
+                default = None if a.default is argparse.SUPPRESS else a.default
+                required = is_pos if a.nargs not in ("?", "*") else False
+                if not is_pos:
+                    required = bool(a.required)
+                args_info.append({
+                    "name": a.dest,
+                    "flags": list(a.option_strings),
+                    "positional": is_pos,
+                    "required": required,
+                    "type": _type_name(a),
+                    "default": default,
+                    "choices": list(a.choices) if a.choices is not None else None,
+                    "nargs": a.nargs,
+                    "repeatable": isinstance(a, argparse._AppendAction),
+                    "help": a.help or "",
+                })
+            commands.append({
+                "name": name,
+                "help": help_map.get(name) or sub.description or "",
+                "arguments": args_info,
+            })
+    return {
+        "name": "CP2K BondDOS",
+        "version": __version__,
+        "schema": api.SCHEMA,
+        "invocation": api.INVOCATION,
+        "commands": commands,
+        "error_codes": api.ERROR_CODES,
+        "exit_codes": api.EXIT_CODES,
+        "conventions": api.CONVENTIONS,
+        "bond_status": api.BOND_STATUS,
+        "bond_syntax": api.BOND_SYNTAX,
+        "workflow": api.WORKFLOW,
+    }
+
+
+# ------------------------------------------------------------------ command handlers
+
+def cmd_inspect(args, json_mode=False, raw_argv=None, parser=None):
+    res = api.inspect_path(args.path, ks_dir=args.ks_dir, periodic=args.periodic,
+                           max_unocc_ev=args.max_unocc_ev, progress=_progress_fn(json_mode))
+    if not json_mode:
+        if sys.stderr.isatty():
+            sys.stderr.write("\n")
+        d = res["data"]
+        print(f"路径: {d['path']}")
+        print(f"检测模式: {d['mode']}")
+        counts = ", ".join(f"{k}={v}" for k, v in d["files"]["counts"].items())
+        print(f"文件计数: {counts}")
+        if d["system"]:
+            info = d["system"]
+            print(f"体系: {info['formula']}  原子 {info['atoms']}  AO {info['nao']}  MO {info['nmo']}  "
+                  f"k 点 {info['nkp']} (网格 {info['mesh']})  自旋 {info['nspins']}  H: {info['h_source']}")
+            print(f"能量零点: {info['energy_zero_eV']:.6f} eV ({info['energy_zero_note']})")
+            for c in d["checks"]:
+                print(f"  [{'OK' if c['ok'] else '!!'}] {c['name']}: {_fmt_check(c['value'])} {c['note'] if not c['ok'] else ''}")
+        avail = ", ".join(f"{k}={'可' if v['available'] else '否'}" for k, v in d["available"].items())
+        print(f"可用分析: {avail}")
+        for w in res["warnings"]:
             print("  警告:", w)
-    if not sysm.has_S:
-        print("错误: 需要 S(k)（MO_KP 的 AO_EXPORT_TYPE OVERLAP_MATRIX）", file=sys.stderr)
-        return 1
-    groups = []
-    specs = args.group or [f"{el}: {el}" for el in dict.fromkeys(a.element for a in sysm.d.atoms)]
-    for spec in specs:
-        name, _, sel = spec.partition(":")
-        sel = sel.strip() or name.strip()
-        groups.append(PDOSGroup(name.strip(), parse_atom_selection(sel, len(sysm.d.atoms), st), args.resolution))
-    grid, cur = sess.pdos(groups, args.method, True, occupied=args.occupied, progress=_progress)
-    sys.stderr.write("\n")
-    spin_name = {0: "up", 1: "down"} if sysm.ns == 2 else {0: "total"}
-    names = list(cur[0].keys())
-    rows = []
-    print(f"{'series':24s}{'integral':>10s}{'center':>10s}{'width':>9s}{'occ_center':>12s}{'filling':>9s}   (能窗内，两自旋合计，离散态精确求和)")
-    for g in groups:
-        for ch, _ in group_ao_channels(sysm, g):
-            e, w = stick_weights(sysm, g, args.method, ch)
-            d = stick_descriptors(e, w, args.emin, args.emax, zero=sess.eref)
-            nm = g.name if ch == "total" else f"{g.name}·{ch}"
-            rows.append({"series": nm, "atoms": len(g.atoms), **d.as_dict()})
-            print(f"{nm:24s}{d.integral:10.4f}{d.center:10.4f}{d.width:9.4f}{d.occ_center:12.4f}{d.filling:9.4f}")
-    out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with open(out, "w", newline="", encoding="utf-8-sig") as fh:
-        wr = csv.writer(fh)
-        wr.writerow(["E-Eref_eV"] + [f"{n}[{spin_name[sp]}]" for sp in cur for n in names])
-        for row in np.column_stack([grid] + [cur[sp][n] for sp in cur for n in names]):
-            wr.writerow([f"{x:.6g}" for x in row])
-    print("PDOS 曲线 ->", out)
-    if args.stats:
-        keys = ["series", "atoms", "integral", "center", "width", "skewness", "kurtosis", "filling", "occ_integral", "occ_center"]
-        with open(args.stats, "w", newline="", encoding="utf-8-sig") as fh:
-            wr = csv.writer(fh)
-            wr.writerow(keys)
-            for r in rows:
-                wr.writerow([r[k] if isinstance(r[k], (str, int)) else f"{r[k]:.6f}" for k in keys])
-        print("能带统计 ->", args.stats)
-    if args.charges:
-        pm, pl = sess.compute_populations()
-        with open(args.charges, "w", newline="", encoding="utf-8-sig") as fh:
-            wr = csv.writer(fh)
-            wr.writerow(["atom", "element", "Z_eff", "Mulliken_charge", "Loewdin_charge"] +
-                        (["Mulliken_moment", "Loewdin_moment"] if sysm.ns == 2 else []))
-            for i, a in enumerate(sysm.d.atoms):
-                wr.writerow([a.index, a.element, a.z_eff, f"{pm.charges[i]:.5f}", f"{pl.charges[i]:.5f}"] +
-                            ([f"{pm.moments[i]:.5f}", f"{pl.moments[i]:.5f}"] if sysm.ns == 2 else []))
-        print("电荷 ->", args.charges)
+    return res
+
+
+def cmd_bonds(args, json_mode=False, raw_argv=None, parser=None):
+    res = api.list_bonds(args.path, dmin=args.dmin, dmax=args.dmax, elements=args.elements,
+                         atoms=args.atoms, periodic=args.periodic)
+    if not json_mode:
+        d = res["data"]
+        print(f"体系: {d['formula']} ({d['n_atoms']} 原子, 模式 {d['mode']})  范围 {d['dmin']}–{d['dmax']} Å  共 {d['n_bonds']} 根键")
+        for s in d["shells"]:
+            print(f"  壳层 {s['pair']:8s}  d≈{s['length_A_mean']:.4f} Å  重数 {s['multiplicity']}")
+        for b in d["bonds"][:50]:
+            print(f"{b['index']:4d}  {b['label']:28s}  d={b['length_A']:.4f} Å")
+        if d["n_bonds"] > 50:
+            print(f"  ...（共 {d['n_bonds']} 根，仅显示前 50 根）")
+    return res
+
+
+def cmd_charges(args, json_mode=False, raw_argv=None, parser=None):
+    res = api.compute_charges(args.path, out=args.out, ks_dir=args.ks_dir, periodic=args.periodic,
+                              electrons=args.electrons, max_unocc_ev=args.max_unocc_ev,
+                              progress=_progress_fn(json_mode))
+    if not json_mode:
+        if sys.stderr.isatty():
+            sys.stderr.write("\n")
+        d = res["data"]
+        print(f"体系: {d['formula']}  自旋 {d['nspins']}")
+        head = f"{'atom':>4s} {'el':>3s} {'Z_eff':>6s} {'Mulliken':>10s} {'Loewdin':>10s}"
+        if d["nspins"] == 2:
+            head += f" {'M_mom':>9s} {'L_mom':>9s}"
+        print(head)
+        for a in d["atoms"]:
+            line = f"{a['atom']:4d} {a['element']:>3s} {a['z_eff']:6.2f} {a['mulliken_charge']:10.5f} {a['lowdin_charge']:10.5f}"
+            if d["nspins"] == 2:
+                line += f" {a['mulliken_moment']:9.5f} {a['lowdin_moment']:9.5f}"
+            print(line)
+        t = d["totals"]
+        tot_line = f"{'SUM':>4s} {'':>3s} {t['z_eff_sum']:6.2f} {t['mulliken_charge_sum']:10.5f} {t['lowdin_charge_sum']:10.5f}"
+        if d["nspins"] == 2:
+            tot_line += f" {t['mulliken_moment_sum']:9.5f} {t['lowdin_moment_sum']:9.5f}"
+        print(tot_line)
+        for f in res["files"]:
+            print("电荷 ->", f["path"])
+        for w in res["warnings"]:
+            print("  警告:", w)
+    return res
+
+
+def cmd_cohp(args, json_mode=False, raw_argv=None, parser=None):
+    target = Path(args.config)
+    if target.is_file() and api.is_config_file(target) and raw_argv is not None and parser is not None:
+        bad = [fl for fl in _explicit_cohp_flags(raw_argv, parser) if fl not in _COHP_CONFIG_ALLOWED_FLAGS]
+        if bad:
+            raise api.CLIError(
+                "usage",
+                f"使用配置文件 {target.name} 时不能同时指定选项: {', '.join(dict.fromkeys(bad))}",
+                hint="配置文件模式下只允许 --check / --plot / --json / --limit / --no-files",
+            )
+
+    res = api.run_cohp(
+        args.config,
+        bonds=args.bond,
+        auto=tuple(args.auto) if args.auto is not None else None,
+        elements=args.elements,
+        orbitals=args.orbitals,
+        resolution=args.resolution,
+        basis=args.basis,
+        gauge=args.gauge,
+        spin=args.spin,
+        mode=args.mode,
+        fwhm=args.fwhm,
+        emin=args.emin,
+        emax=args.emax,
+        de=args.de,
+        ref=args.ref,
+        electrons=args.electrons,
+        periodic=args.periodic,
+        ks_dir=args.ks_dir,
+        ks_set=args.ks_set,
+        max_unocc_ev=args.max_unocc_ev,
+        out=args.out,
+        prefix=args.prefix,
+        no_files=args.no_files,
+        no_lobster=args.no_lobster,
+        limit=args.limit,
+        check_only=args.check,
+        plot=args.plot,
+        plot_fn=_save_cohp_plots,
+        progress=_progress_fn(json_mode),
+    )
+
+    if not json_mode:
+        if sys.stderr.isatty():
+            sys.stderr.write("\n")
+        sess = res.get("_session")
+        info = res["data"]["system"]
+        print(f"体系: {info['formula']}  原子 {info['atoms']}  AO {info['nao']}  MO {info['nmo']}  "
+              f"k 点 {info['nkp']} (网格 {info['mesh']})  自旋 {info['nspins']}  H: {info['H']}")
+        print(f"能量零点: {sess.eref:.6f} eV ({sess.eref_note})")
+        for c in sess.system.checks:
+            print(f"  [{'OK' if c.ok else '!!'}] {c.name}: {c.value:.3e} {c.note if not c.ok else ''}")
+        if sess.gauge.get("available"):
+            print(f"  相位约定检查: score(+)={sess.gauge['score_plus']:.3g} score(−)={sess.gauge['score_minus']:.3g} "
+                  f"{'一致' if sess.gauge['consistent'] else '不一致!'}")
+        for w in info["mesh_messages"] + info["warnings"]:
+            print("  警告:", w)
+        if args.check:
+            return res
+        for w in sess.notes:
+            if w not in info["warnings"]:
+                print("  警告:", w)
+        if sess.engine.gauge != "raw":
+            print(f"COHP 规范: {sess.engine.gauge.upper()}")
+        for i, r in enumerate(sess.results, 1):
+            I = r.integrals
+            parts = [f"{k.upper()}={v['total']:.4f}" for k, v in I.items()]
+            print(f"{i:4d} {r.bond.label:28s} d={r.bond.length:.4f} Å  {'  '.join(parts)}  {r.status}")
+        if not args.no_files:
+            non_plot = [f for f in res["files"] if f["kind"] != "plot_png"]
+            print(f"已写出 {len(non_plot)} 个文件到 {res.get('_out_dir')}")
+            for f in res["files"]:
+                if f["kind"] == "plot_png":
+                    print("图片 ->", f["path"])
+    return res
+
+
+def cmd_pdos(args, json_mode=False, raw_argv=None, parser=None):
+    res = api.run_pdos(
+        args.mokp,
+        group=args.group,
+        resolution=args.resolution,
+        method=args.method,
+        fwhm=args.fwhm,
+        emin=args.emin,
+        emax=args.emax,
+        de=args.de,
+        ref=args.ref,
+        periodic=args.periodic,
+        occupied=args.occupied,
+        tdos=args.tdos,
+        out=args.out,
+        stats=args.stats,
+        charges=args.charges,
+        plot=args.plot,
+        plot_channels=args.plot_channels,
+        gamma=getattr(args, "gamma", False),
+        electrons=getattr(args, "electrons", None),
+        max_unocc_ev=getattr(args, "max_unocc_ev", None),
+        progress=_progress_fn(json_mode),
+    )
     if args.plot:
-        import matplotlib
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-        from .plotting import draw_lines, PlotStyle, apply_rc
-        apply_rc()
-        spin_plot = {0: "alpha", 1: "beta"} if sysm.ns == 2 else {0: "none"}
-        want = [w.strip() for w in (args.plot_channels or "").split(",") if w.strip()]
-
-        def keep(n):
-            if n == "TDOS":
-                return args.tdos
-            if not want:
-                return True
-            ch = n.split("·", 1)[1] if "·" in n else "total"
-            return any(ch == w or (w != "total" and ch.startswith(w)) for w in want)
-        series = [dict(label=n, x=grid, y=cur[sp][n], spin=spin_plot[sp]) for sp in cur for n in names if keep(n)]
-        fig = plt.figure(figsize=(6.4, 4.2), dpi=150)
-        draw_lines(fig, series, PlotStyle(xmin=args.emin, xmax=args.emax))
-        _legend_outside(fig)
-        fig.savefig(args.plot, dpi=300, bbox_inches="tight")
-        plt.close(fig)
-        print("图片 ->", args.plot)
-    return 0
+        pp = _save_pdos_plot(res["_session"], res["_grid"], res["_cur"], res["_names"], args)
+        res["files"].append(api._file_entry(pp, "plot_png", "PDOS 曲线图 PNG"))
+    if not json_mode:
+        if sys.stderr.isatty():
+            sys.stderr.write("\n")
+        info = res["_session"].summary()
+        print(f"体系: {info['formula']}  AO {info['nao']}  MO {info['nmo']}  k 点 {info['nkp']} (网格 {info['mesh']})  自旋 {info['nspins']}")
+        print(f"能量零点: {res['data']['energy_zero_eV']:.6f} eV ({res['data']['energy_zero_note']})")
+        for w in res["warnings"]:
+            print("  警告:", w)
+        print(f"{'series':24s}{'integral':>10s}{'center':>10s}{'width':>9s}{'occ_center':>12s}{'filling':>9s}   (能窗内，两自旋合计，离散态精确求和)")
+        for r in res["data"]["series"]:
+            print(f"{r['series']:24s}{r['integral']:10.4f}{r['center']:10.4f}{r['width']:9.4f}{r['occ_center']:12.4f}{r['filling']:9.4f}")
+        for f in res["files"]:
+            label, shown = {"pdos_csv": ("PDOS 曲线", args.out), "stats_csv": ("能带统计", args.stats),
+                            "charges_csv": ("电荷", args.charges), "plot_png": ("图片", args.plot)}[f["kind"]]
+            print(f"{label} ->", shown)
+    return res
 
 
-def cmd_dos(args):
-    import numpy as np
-    from .dosanalysis import DosProject, DosOptions, write_series_csv, write_stats_csv
-    pr = DosProject()
-    pr.add_files(args.files)
-    for e in pr.errors:
-        print("错误:", e)
-    if not pr.data:
-        return 1
-    chans = tuple(x.strip() for x in args.channels.split(","))
-    opt = DosOptions(reference=args.ref, fwhm=args.fwhm, channels=chans, merge=args.merge, occupied=args.occupied,
-                     scale=args.scale)
-    series, warns = pr.build_series(pr.data, opt)
-    for w in pr.notes + warns:
-        print("警告:", w)
-    rows = pr.statistics(series, args.emin, args.emax)
-    print(f"{'name':20s}{'ch':>8s}{'spin':>7s}{'integral':>12s}{'center':>11s}{'width':>9s}{'occ_center':>12s}{'filling':>9s}")
-    for r in rows:
-        print(f"{r['name']:20s}{r['channel']:>8s}{r['spin']:>7s}{r['integral']:12.4f}{r['center']:11.4f}"
-              f"{r['width']:9.4f}{r['occ_center']:12.4f}{r['filling']:9.4f}")
-    if args.out:
-        write_series_csv(args.out, series)
-        print("曲线 ->", args.out)
-    if args.stats:
-        write_stats_csv(args.stats, rows)
-        print("统计 ->", args.stats)
+def cmd_dos(args, json_mode=False, raw_argv=None, parser=None):
+    res = api.run_dos(
+        args.files,
+        ref=args.ref,
+        fwhm=args.fwhm,
+        channels=args.channels,
+        merge=args.merge,
+        occupied=args.occupied,
+        scale=args.scale,
+        emin=args.emin,
+        emax=args.emax,
+        out=args.out,
+        stats=args.stats,
+        plot=args.plot,
+    )
     if args.plot:
-        import matplotlib
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-        from .plotting import draw_lines, PlotStyle, apply_rc
-        apply_rc()
-        fig = plt.figure(figsize=(6.4, 4.2), dpi=150)
-        import re as _re
-        draw_lines(fig, [dict(label=_re.sub(r"\[(alpha|beta)\]", "", f"{s.name}·{s.channel}"), x=s.x, y=s.y,
-                              spin=s.spin) for s in series],
-                   PlotStyle(xmin=args.emin, xmax=args.emax))
-        _legend_outside(fig)
-        fig.savefig(args.plot, dpi=300, bbox_inches="tight")
-        print("图片 ->", args.plot)
-    return 0
+        pp = _save_dos_plot(res["_series"], args)
+        res["files"].append(api._file_entry(pp, "plot_png", "DOS/PDOS 曲线图 PNG"))
+    if not json_mode:
+        for e in res.get("_errors", []):
+            print("错误:", e)
+        for w in res["data"]["notes"]:
+            print("警告:", w)
+        print(f"{'name':20s}{'ch':>8s}{'spin':>7s}{'integral':>12s}{'center':>11s}{'width':>9s}{'occ_center':>12s}{'filling':>9s}")
+        for r in res["data"]["statistics"]:
+            print(f"{r['name']:20s}{r['channel']:>8s}{r['spin']:>7s}{r['integral']:12.4f}{r['center']:11.4f}"
+                  f"{r['width']:9.4f}{r['occ_center']:12.4f}{r['filling']:9.4f}")
+        for f in res["files"]:
+            label, shown = {"dos_csv": ("曲线", args.out), "stats_csv": ("统计", args.stats),
+                            "plot_png": ("图片", args.plot)}[f["kind"]]
+            print(f"{label} ->", shown)
+    return res
 
 
-def cmd_merge(args):
-    from .dosanalysis import DosProject, DosOptions, write_series_csv
-    pr = DosProject()
-    pr.add_files(args.files)
-    for e in pr.errors:
-        print("错误:", e)
-    chans = tuple(c for c in pr.available_channels() if c in ("total", "s", "p", "d", "f"))
-    series, warns = pr.build_series(pr.data, DosOptions(reference=args.ref, fwhm=args.fwhm, channels=chans, merge=True))
-    write_series_csv(args.out, series)
-    print(f"合并 {len(pr.data)} 组数据 -> {args.out}")
-    return 0
+def cmd_merge(args, json_mode=False, raw_argv=None, parser=None):
+    res = api.run_merge_pdos(args.files, ref=args.ref, fwhm=args.fwhm, out=args.out)
+    if not json_mode:
+        print(f"合并 {res['data']['n_datasets']} 组数据 -> {args.out}")
+    return res
 
 
-def cmd_band_center(args):
-    from .dosanalysis import DosProject, DosOptions
-    pr = DosProject()
-    pr.add_files(args.files)
-    chans = tuple(c for c in pr.available_channels() if c in ("total", "s", "p", "d", "f"))
-    series, _ = pr.build_series(pr.data, DosOptions(reference=args.ref, fwhm=args.fwhm, channels=chans,
-                                                    merge=len(pr.data) > 1))
-    rows = pr.statistics(series, args.emin, args.emax)
-    lines = ["=" * 62, f"{'Band Center (eV)':^62s}", "=" * 62,
-             f"{'Orbital':10s}{'Spin':8s}{'All':>14s}{'Occupied(E<=0)':>18s}{'Width':>10s}"]
-    for r in rows:
-        lines.append(f"{r['channel']:10s}{r['spin']:8s}{r['center']:14.6f}{r['occ_center']:18.6f}{r['width']:10.4f}")
-    text = "\n".join(lines)
-    print(text)
-    Path(args.out).write_text(text + "\n", encoding="utf-8")
-    return 0
+def cmd_band_center(args, json_mode=False, raw_argv=None, parser=None):
+    res = api.run_band_center(args.files, ref=args.ref, fwhm=args.fwhm,
+                              emin=args.emin, emax=args.emax, out=args.out)
+    if not json_mode:
+        print(res["data"]["text"])
+    return res
 
 
-def cmd_template(args):
-    from .cp2k_template import cp2k_template, cp2k_template_gamma
-    if getattr(args, "gamma", False):
-        text = cp2k_template_gamma(uks=args.uks, smear=args.smear, dos=not args.no_dos)
-    else:
-        text = cp2k_template(mesh=tuple(args.mesh), added_mos=args.added_mos, uks=args.uks, smear=args.smear,
-                             dos=not args.no_dos)
-    if args.out:
-        Path(args.out).write_text(text, encoding="utf-8")
-        print("CP2K 输入片段 ->", args.out)
-    else:
-        sys.stdout.write(text)
-    return 0
+def cmd_template(args, json_mode=False, raw_argv=None, parser=None):
+    res = api.run_template(mesh=tuple(args.mesh), added_mos=args.added_mos, uks=args.uks,
+                           smear=args.smear, dos=not args.no_dos, gamma=getattr(args, "gamma", False),
+                           out=args.out)
+    if not json_mode:
+        if args.out:
+            print("CP2K 输入片段 ->", args.out)
+        else:
+            sys.stdout.write(res["data"]["text"])
+    return res
 
 
-def cmd_gamma_check(args):
-    from .session import BondSession
-    sess = BondSession()
-    sess.load_gamma(args.folder, periodic=args.periodic, electrons=args.electrons,
-                    max_unocc_ev=args.max_unocc_ev, progress=_progress)
-    sys.stderr.write("\n")
-    info = sess.summary()
-    print(f"Γ 点模式体系: {info['formula']}  原子 {info['atoms']}  AO {info['nao']}  MO {info['nmo']}  "
-          f"自旋 {info['nspins']}  H: {info['H']}")
-    print(f"能量零点: {sess.eref:.6f} eV ({sess.eref_note})")
-    for c in sess.system.checks:
-        print(f"  [{'OK' if c.ok else '!!'}] {c.name}: {c.value:.3e} {c.note}")
-    for w in info["warnings"]:
-        print("  警告:", w)
-    return 0 if all(c.ok for c in sess.system.checks) else 2
+def cmd_gamma_check(args, json_mode=False, raw_argv=None, parser=None):
+    res = api.run_gamma_check(args.folder, periodic=args.periodic, electrons=args.electrons,
+                              max_unocc_ev=args.max_unocc_ev, progress=_progress_fn(json_mode))
+    if not json_mode:
+        if sys.stderr.isatty():
+            sys.stderr.write("\n")
+        info = res["data"]["system"]
+        print(f"Γ 点模式体系: {info['formula']}  原子 {info['atoms']}  AO {info['nao']}  MO {info['nmo']}  "
+              f"自旋 {info['nspins']}  H: {info['H']}")
+        print(f"能量零点: {res['data']['energy_zero_eV']:.6f} eV ({res['data']['energy_zero_note']})")
+        for c in res["data"]["checks"]:
+            print(f"  [{'OK' if c['ok'] else '!!'}] {c['name']}: {_fmt_check(c['value'])} {c['note']}")
+        for w in info["warnings"]:
+            print("  警告:", w)
+    return res
 
 
-def cmd_demo(args):
-    from .demo import generate_demo
-    folder, *_ = generate_demo(args.folder, uks=args.uks, metal=args.metal)
-    cfg = Path(folder) / "cohp.in"
-    cfg.write_text("MOKP = cohp_mo-1_0.mokp\nKS_DIR = .\nPERIODIC = XYZ\nCOHP_BASIS = AO\nORBITAL_RESOLUTION = L\n"
-                   "FWHM_EV = 0.2\nEMIN_EV = -20\nEMAX_EV = 10\nEF_EV = auto\nBOND = 1 2 ORB\nBOND = 2 3 ALL\n"
-                   "AUTO_BONDS = 1.0 2.6\nOUTPUT_PREFIX = results/DEMO\n", encoding="utf-8")
-    print("演示数据 ->", folder)
-    return 0
+def cmd_demo(args, json_mode=False, raw_argv=None, parser=None):
+    res = api.run_demo(args.folder, uks=args.uks, metal=args.metal)
+    if not json_mode:
+        print("演示数据 ->", res["data"]["folder"])
+    return res
+
+
+def cmd_describe(args, json_mode=False, raw_argv=None, parser=None):
+    return {"data": _describe_payload(parser), "files": [], "warnings": [], "exit_code": 0}
+
+
+# ------------------------------------------------------------------ parser
+
+def _add_common_flags(sp: argparse.ArgumentParser) -> None:
+    sp.add_argument("--json", action="store_true", help="输出单个严格 JSON 文档到 stdout")
+    sp.add_argument("--debug", action="store_true", help="发生未预期错误时把 traceback 输出到 stderr")
 
 
 def build_parser():
-    p = argparse.ArgumentParser(prog="CP2K_BondDOS", description=f"CP2K BondDOS {__version__}")
+    p = _JsonArgumentParser(prog="CP2K_BondDOS", description=f"CP2K BondDOS {__version__}")
     p.add_argument("--version", action="version", version=f"CP2K BondDOS {__version__}")
-    sub = p.add_subparsers(dest="cmd")
-    c = sub.add_parser("cohp", help="k 点 COHP/COOP/COBI 分析")
-    c.add_argument("config")
+    sub = p.add_subparsers(dest="cmd", parser_class=_JsonArgumentParser)
+
+    ins = sub.add_parser("inspect", help="探测文件夹或 .mokp 的模式、体系信息、检查结果、可用分析项与建议命令")
+    ins.add_argument("path", help=".mokp 文件或 CP2K 输出文件夹")
+    ins.add_argument("--ks-dir", help="显式指定 KS CSR 文件夹")
+    ins.add_argument("--periodic", default="XYZ")
+    ins.add_argument("--max-unocc-ev", type=float, help="Γ 点模式可选：只保留费米能以上该能量(eV)内的空轨道")
+    _add_common_flags(ins)
+    ins.set_defaults(func=cmd_inspect)
+
+    bd = sub.add_parser("bonds", help="近邻搜索与键长分组（不读取电子矩阵，速度快）")
+    bd.add_argument("path", help=".mokp 文件或含结构信息的 CP2K 输出文件夹")
+    bd.add_argument("--dmin", type=float, default=0.5, help="最小键长 (Å)")
+    bd.add_argument("--dmax", type=float, default=3.0, help="最大键长 (Å)")
+    bd.add_argument("--elements", nargs="+", metavar="EL", help="限定元素符号（1 或 2 个，如 Mn O）")
+    bd.add_argument("--atoms", help="限定至少一端属于这些原子编号/元素（如 1-4,7）")
+    bd.add_argument("--periodic", default="XYZ")
+    _add_common_flags(bd)
+    bd.set_defaults(func=cmd_bonds)
+
+    ch = sub.add_parser("charges", help="计算 Mulliken / Löwdin 电荷（UKS 含磁矩）与总和")
+    ch.add_argument("path", help=".mokp 文件或 CP2K 输出文件夹")
+    ch.add_argument("--out", help="可选：导出电荷表 CSV 路径")
+    ch.add_argument("--ks-dir", help="显式指定 KS CSR 文件夹（可选）")
+    ch.add_argument("--periodic", default="XYZ")
+    ch.add_argument("--electrons", help="可选覆盖电子数（Γ 点模式支持 '11,9'）")
+    ch.add_argument("--max-unocc-ev", type=float, help="Γ 点模式可选：只保留费米能以上该能量(eV)内的空轨道")
+    _add_common_flags(ch)
+    ch.set_defaults(func=cmd_charges)
+
+    # no abbreviations: the "no flags together with a config file" check compares full option names
+    c = sub.add_parser("cohp", help="k 点或 Γ 点 COHP/COOP/COBI 分析（接受 cohp.in、.mokp 或文件夹）", allow_abbrev=False)
+    c.add_argument("config", metavar="PATH_OR_CONFIG", help="cohp.in 配置文件、.mokp 文件或输出文件夹")
     c.add_argument("--check", action="store_true", help="只检查数据")
     c.add_argument("--plot", action="store_true", help="同时保存 −COHP/COOP/COBI 曲线图（PNG，对称等价的键只画一根）")
+    c.add_argument("--bond", action="append", metavar="'a b [ALL|PAIR|R1 R2 R3] [ORB]'",
+                   help="键定义，可重复；如 --bond '1 2' 或 --bond '1 2 -1 0 0 ORB'")
+    c.add_argument("--auto", nargs=2, type=float, metavar=("DMIN", "DMAX"),
+                   help="自动搜索距离范围 [DMIN, DMAX] (Å) 内的键")
+    c.add_argument("--elements", nargs="+", metavar="EL", help="配合 --auto 限定元素（1 或 2 个）")
+    c.add_argument("--orbitals", action="store_true", help="对所有键进行轨道分解")
+    c.add_argument("--resolution", type=str.lower, default="l", choices=["none", "l", "lm", "shell", "ao"],
+                   help="轨道分解粒度")
+    c.add_argument("--basis", type=str.lower, default="ao", choices=["ao", "lowdin"], help="表象")
+    c.add_argument("--gauge", type=str.lower, default="ecov", choices=["ecov", "eref", "raw"],
+                   help="AO 表象 COHP 规范（默认 ecov）")
+    c.add_argument("--spin", type=str.lower, default="auto", choices=["auto", "up", "down", "both"], help="自旋通道")
+    c.add_argument("--mode", type=str.upper, default=None, choices=["IMAGE", "PAIR"],
+                   help="默认键模式（k 点默认 IMAGE，Γ 点默认 PAIR）")
+    c.add_argument("--fwhm", type=float, default=0.2355, help="展宽半高全宽 FWHM (eV)")
+    c.add_argument("--emin", type=float, default=-15.0, help="能量网格下限 (eV)")
+    c.add_argument("--emax", type=float, default=10.0, help="能量网格上限 (eV)")
+    c.add_argument("--de", type=float, default=0.01, help="能量网格步长 (eV)")
+    c.add_argument("--ref", default="auto", help="auto | hoco | midgap | fermi | 绝对能量(eV)")
+    c.add_argument("--electrons", help="可选覆盖电子数（Γ 点模式支持 '11,9'）")
+    c.add_argument("--periodic", default="XYZ")
+    c.add_argument("--ks-dir", help="显式指定 KS CSR 文件夹")
+    c.add_argument("--ks-set", help="多组 KS 文件时指定集合标签")
+    c.add_argument("--max-unocc-ev", type=float, help="Γ 点模式可选：只保留费米能以上该能量(eV)内的空轨道")
+    c.add_argument("--out", default="./bonddos_out", help="输出目录（默认 ./bonddos_out）")
+    c.add_argument("--prefix", default="CP2K", help="输出文件名前缀（默认 CP2K）")
+    c.add_argument("--no-files", action="store_true", help="只计算并返回 JSON，不写任何文件")
+    c.add_argument("--no-lobster", action="store_true", help="不写出 *.lobster 和 POSCAR 文件")
+    c.add_argument("--limit", type=int, default=50, help="JSON data.bonds 最多返回的条数（CSV 始终包含全部）")
+    _add_common_flags(c)
     c.set_defaults(func=cmd_cohp)
-    d = sub.add_parser("dos", help="CP2K DOS/PDOS 曲线与能带中心")
+
+    d = sub.add_parser("dos", help="CP2K DOS/PDOS 曲线与能带中心（支持文件、文件夹与通配符）")
     d.add_argument("files", nargs="+")
     d.add_argument("--ref", default="fermi", choices=["file", "fermi", "hoco", "absolute"])
     d.add_argument("--fwhm", type=float, default=0.1)
@@ -369,9 +726,11 @@ def build_parser():
     d.add_argument("--out")
     d.add_argument("--stats")
     d.add_argument("--plot")
+    _add_common_flags(d)
     d.set_defaults(func=cmd_dos)
-    a = sub.add_parser("pdos", help="由 .mokp 计算任意原子/原子组的 PDOS、能带中心和电荷（不需拆分 KIND）")
-    a.add_argument("mokp")
+
+    a = sub.add_parser("pdos", help="由 .mokp 或 Γ 点文件夹计算任意原子/原子组的 PDOS、能带中心和电荷")
+    a.add_argument("mokp", metavar="PATH", help=".mokp 文件或 CP2K 输出文件夹（自动识别 Γ 点模式）")
     a.add_argument("--group", action="append", metavar="'名称: 选择'",
                    help="原子组，可重复；选择可写元素符号或编号区间，如 'Mn_surf: 1-4,9'。不给时每种元素一组")
     a.add_argument("--resolution", default="l", choices=["total", "l", "lm", "shell"])
@@ -393,13 +752,17 @@ def build_parser():
     a.add_argument("--gamma", action="store_true", help="输入为无 &KPOINTS 的 Γ 点算例文件夹")
     a.add_argument("--electrons", help="Γ 点模式可选覆盖电子数（如 64 或 11,9）")
     a.add_argument("--max-unocc-ev", type=float, help="Γ 点模式可选：只保留费米能以上该能量(eV)内的空轨道")
+    _add_common_flags(a)
     a.set_defaults(func=cmd_pdos)
+
     m = sub.add_parser("merge_pdos", help="合并 PDOS -> merged_pdos.dat")
     m.add_argument("files", nargs="+")
     m.add_argument("--ref", default="fermi")
     m.add_argument("--fwhm", type=float, default=0.1)
     m.add_argument("--out", default="merged_pdos.dat")
+    _add_common_flags(m)
     m.set_defaults(func=cmd_merge)
+
     b = sub.add_parser("band_center", help="能带中心 -> band_center.dat")
     b.add_argument("files", nargs="+")
     b.add_argument("--ref", default="fermi")
@@ -407,7 +770,9 @@ def build_parser():
     b.add_argument("--emin", type=float)
     b.add_argument("--emax", type=float)
     b.add_argument("--out", default="band_center.dat")
+    _add_common_flags(b)
     b.set_defaults(func=cmd_band_center)
+
     t = sub.add_parser("template", help="打印 CP2K 输入中需要加入的内容（&KPOINTS / ADDED_MOS / &MO_KP / &KS_CSR_WRITE）")
     t.add_argument("--mesh", type=int, nargs=3, default=[3, 3, 3], metavar=("N1", "N2", "N3"))
     t.add_argument("--added-mos", type=int, default=50)
@@ -416,23 +781,34 @@ def build_parser():
     t.add_argument("--no-dos", action="store_true", help="不包含可选的 &DOS 段")
     t.add_argument("--gamma", action="store_true", help="打印无 &KPOINTS 的 Γ 点模式（含 OT）模板")
     t.add_argument("--out")
+    _add_common_flags(t)
     t.set_defaults(func=cmd_template)
+
     gc = sub.add_parser("gamma-check", help="检查并自行对角化无 &KPOINTS 的 Γ 点计算文件夹")
     gc.add_argument("folder", help="含 S/KS CSR、MOLog、.inp/.out 的文件夹")
     gc.add_argument("--periodic", default="XYZ")
     gc.add_argument("--electrons", help="可选覆盖电子数（如 64 或 11,9）")
     gc.add_argument("--max-unocc-ev", type=float, help="可选：最多保留费米能以上 N eV 的空轨道")
+    _add_common_flags(gc)
     gc.set_defaults(func=cmd_gamma_check)
+
     e = sub.add_parser("demo", help="生成合成演示数据")
     e.add_argument("folder")
     e.add_argument("--uks", action="store_true")
     e.add_argument("--metal", action="store_true")
+    _add_common_flags(e)
     e.set_defaults(func=cmd_demo)
+
+    ds = sub.add_parser("describe", help="输出机器可读的命令行自描述（始终为 JSON）")
+    _add_common_flags(ds)
+    ds.set_defaults(func=cmd_describe)
+
     return p
 
 
 def main(argv=None):
-    argv = sys.argv[1:] if argv is None else argv
+    _configure_streams()
+    argv = list(sys.argv[1:] if argv is None else argv)
     if not argv:
         try:
             from .gui.splash import run_gui   # light module: shows the loading window first
@@ -442,12 +818,77 @@ def main(argv=None):
                   "需要界面时 pip install PySide6-Essentials")
             return 0
         return run_gui()
-    args = build_parser().parse_args(argv)
-    if not getattr(args, "func", None):
-        build_parser().print_help()
-        return 1
+
+    argv = _json_flag_last(argv)
+    detected_cmd = _detect_command(argv)
+    json_mode = ("--json" in argv) or (detected_cmd == "describe")
+    debug_mode = "--debug" in argv
+    orig_stdout = sys.stdout
+
+    parser = build_parser()
+    _set_parser_json_mode(parser, json_mode)
+
     try:
-        return args.func(args)
-    except Exception as e:  # pragma: no cover
-        print(f"\n错误: {e}", file=sys.stderr)
+        args = parser.parse_args(argv)
+    except _ArgparseError as exc:
+        if json_mode:
+            _write_json(
+                orig_stdout,
+                api.error_envelope(detected_cmd, "usage", str(exc),
+                                   hint="运行 `CP2K_BondDOS describe` 查看所有命令和参数"),
+            )
+            return 2
+        raise
+
+    if not getattr(args, "func", None):
+        if json_mode:
+            _write_json(
+                orig_stdout,
+                api.error_envelope(None, "usage", "缺少子命令",
+                                   hint="运行 `CP2K_BondDOS describe` 查看可用子命令"),
+            )
+            return 2
+        parser.print_help()
+        return 1
+
+    cmd_name = args.cmd
+    if cmd_name == "describe":
+        json_mode = True
+    debug_mode = debug_mode or bool(getattr(args, "debug", False))
+
+    try:
+        if json_mode:
+            with contextlib.redirect_stdout(io.StringIO()):
+                res = args.func(args, json_mode=True, raw_argv=argv, parser=parser)
+            _write_json(
+                orig_stdout,
+                api.success_envelope(cmd_name, res["data"], res.get("files"), res.get("warnings")),
+            )
+            return int(res.get("exit_code", 0))
+        res = args.func(args, json_mode=False, raw_argv=argv, parser=parser)
+        return int(res.get("exit_code", 0))
+    except api.CLIError as exc:
+        if json_mode:
+            _write_json(orig_stdout, api.error_envelope(cmd_name, exc.code, exc.message, exc.hint))
+        else:
+            print(f"\n错误: {exc.message}", file=sys.stderr)
+            if exc.hint:
+                print(f"提示: {exc.hint}", file=sys.stderr)
+        return exc.exit_code
+    except OSError as exc:
+        message = f"文件读写失败: {exc}"
+        hint = "请检查输出路径是否可写、是否为文件夹，以及文件是否正被 Excel 等程序打开"
+        if json_mode:
+            _write_json(orig_stdout, api.error_envelope(cmd_name, "invalid_value", message, hint))
+        else:
+            print(f"\n错误: {message}\n提示: {hint}", file=sys.stderr)
+        return 1
+    except Exception as exc:  # pragma: no cover
+        msg = f"{type(exc).__name__}: {exc}"
+        if debug_mode:
+            traceback.print_exc(file=sys.stderr)
+        if json_mode:
+            _write_json(orig_stdout, api.error_envelope(cmd_name, "internal", msg, hint="可加 --debug 查看完整 traceback"))
+        else:
+            print(f"\n错误: {msg}", file=sys.stderr)
         return 1

@@ -105,11 +105,25 @@ python main.py demo demo_folder          # 合成测试数据
 python main.py template --uks --smear    # CP2K 输入中需要加入的内容（--gamma 为无 &KPOINTS 模板）
 ```
 
+### AI / 自动化调用（`--json` 模式，无需 `cohp.in`）
+
+所有子命令均支持 `--json`，stdout 只输出单个严格 JSON 文档（详见 `docs/AI调用说明.md`）：
+
+```bash
+python main.py describe                                          # 自描述 JSON（命令、参数、约定、错误码）
+python main.py inspect ./run_dir --json                          # 探测模式、检查、可用分析项与建议命令
+python main.py bonds ./run_dir --dmin 0.5 --dmax 3.5 --json      # 近邻列表与键长分组（免读矩阵）
+python main.py cohp ./run_dir --auto 1.8 2.6 --json              # 直接算 COHP/COOP/COBI（可选 --no-files / --limit）
+python main.py charges ./run_dir --json                          # Mulliken / Löwdin 电荷与 UKS 磁矩
+```
+
+发布页的 Windows exe 只有图形界面，不能这样调用；Windows 上请用 pip 安装命令行版。
+
 Linux 上 `pip install -r requirements-cli.txt`（只有 numpy、matplotlib，不需要 PySide6）；pip 安装后命令名为 `cp2k-bonddos`。
 
 ## 四、正确性
 
-* 自带 34 项自动测试（`python -m pytest tests -q`），其中 k 点 COHP/COOP/COBI 与独立的 Γ 点超胞实空间计算一致到 10⁻⁸，覆盖 AO/Löwdin、RKS/UKS、偏移网格、坐标平移不变性、轨道分解求和、LOBSTER 文件格式。
+* 自带 79 项自动测试（`python -m pytest tests -q`），其中 k 点 COHP/COOP/COBI 与独立的 Γ 点超胞实空间计算一致到 10⁻⁸，覆盖 AO/Löwdin、RKS/UKS、偏移网格、坐标平移不变性、轨道分解求和、LOBSTER 文件格式、Γ 点模式与 AI JSON 命令行。
 * CP2K 文件格式按 v2026.2 源码（`kpoint_mo_dump.F`、`qs_scf_csr_write.F`、DBCSR `csr_write`、`qs_dos.F`、`qs_pdos.F`）核对；Fourier 相位与回卷约定按 `kpoint_methods.F`、`qs_neighbor_lists.F` 核对。
 * **已用真实 CP2K 2026.2 输出做端到端验证（v1.1.0）**：Si（RKS）、石墨烯（Fermi 展宽、二维 3×3×1）、铁磁 MnO（UKS、固定磁矩展宽、原子在晶胞外、O 恰在 0.5 边界）三个体系中，原胞 k 点 IMAGE 结果与等价 Γ 点超胞的 PAIR 结果一致到 10⁻⁷–10⁻⁸；Mulliken 电荷/磁矩、费米能与 CP2K 主输出一致。其中两个小算例（SZV 基组）作为回归样例放在 `tests/fixtures/real_cp2k_2026.2/`。
 
@@ -126,9 +140,9 @@ CP2K_BondDOS/
 ├─ main.py                  入口（无参数=图形界面）
 ├─ CHANGELOG.md             更新记录
 ├─ CP2K_BondDOS.spec        PyInstaller 配置
-├─ bonddos/                 源码（mokp/kspace/bonding/population/dosfiles/dosanalysis/lobster/plotting/gui）
+├─ bonddos/                 源码（api/mokp/kspace/bonding/population/dosfiles/dosanalysis/gamma/lobster/plotting/gui）
 ├─ assets/                  图标 app_icon.svg/png/ico
-├─ docs/                    使用教程、CP2K输入设置、方法说明、计算流程
+├─ docs/                    使用教程、AI调用说明、CP2K输入设置、方法说明、计算流程
 ├─ examples/                WO₃ Γ 点 PDOS 示例；cp2k_input/ 为 CP2K 输入模板与完整例子
 └─ tests/                   自动测试与 2026.2 格式样例
 ```
