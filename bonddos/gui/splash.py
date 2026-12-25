@@ -256,10 +256,11 @@ def run_gui() -> int:
             splash.finish()
         raise state["error"]
 
-    from .app import MainWindow, QSS
+    from .app import MainWindow
     from .structure_view import ensure_ui_fonts
+    from .theme import apply_theme
     ensure_ui_fonts()
-    app.setStyleSheet(QSS)
+    apply_theme(app)
     w = MainWindow()
     w.show()
     if splash is not None:

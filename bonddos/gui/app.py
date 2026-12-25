@@ -4,48 +4,177 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QSize
-from PySide6.QtGui import QFont
-from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QListWidget,
-                               QListWidgetItem, QStackedWidget, QPlainTextEdit, QTextBrowser, QLabel, QStatusBar,
-                               QSystemTrayIcon, QMenu)
+from PySide6.QtCore import QRectF, QSize, QTimer, Qt
+from PySide6.QtGui import QColor, QFont, QPainter
+from PySide6.QtWidgets import (
+    QApplication,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QListWidgetItem,
+    QMainWindow,
+    QMenu,
+    QPlainTextEdit,
+    QSizePolicy,
+    QStackedWidget,
+    QStatusBar,
+    QStyle,
+    QStyledItemDelegate,
+    QSystemTrayIcon,
+    QTextBrowser,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
 
-from .. import __version__, APP_TITLE
+from .. import APP_TITLE, __version__, update
 from ..session import BondSession
-from .common import app_icon, resource_path, task_events
-from .dos_page import DosPage
 from .cohp_page import CohpPage
+from .common import app_icon, card, error_box, info_box, resource_path, set_role, show_markdown, task_events
+from .dos_page import DosPage
 from .gamma_page import GammaPage
+from .icons import icon as ui_icon
 from .loader import DataLoader
 from .pop_page import PopPage
 from .structure_page import StructurePage
+from .theme import (
+    ACCENT,
+    ACCENT_SOFT,
+    NAV_HOVER,
+    QSS,
+    TEXT,
+    TEXT_2,
+    TEXT_3,
+    apply_theme,
+)
+from .update_bar import (
+    AUTO_CHECK_DELAY_MS,
+    UpdateBar,
+    UpdateChecker,
+    auto_check_disabled,
+    clear_cached_release,
+    is_auto_check_enabled,
+    is_check_due,
+    is_version_skipped,
+    load_cached_release,
+    record_check_success,
+    save_cached_release,
+    set_auto_check_enabled,
+)
 
-QSS = """
-QMainWindow, QWidget { background: #f6f7f9; color: #1f2328; font-size: 10pt; }
-QListWidget#nav { background: #14324f; color: #dfe8f1; border: none; font-size: 11pt; outline: 0; }
-QListWidget#nav::item { padding: 12px 14px; border-left: 3px solid transparent; }
-QListWidget#nav::item:selected { background: #1d4670; color: white; border-left: 3px solid #35c2a1; }
-QListWidget#nav::item:hover:!selected { background: #1a3d60; }
-QGroupBox { background: white; border: 1px solid #dfe3e8; border-radius: 6px; margin-top: 14px; padding: 8px; }
-QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; color: #14324f; font-weight: bold; }
-QPushButton { background: white; border: 1px solid #c8cfd8; border-radius: 4px; padding: 5px 10px; }
-QPushButton:hover { background: #eef3f8; }
-QPushButton:disabled { color: #9aa3ad; }
-QPushButton#primary { background: #1f6fd1; color: white; border: 1px solid #1f6fd1; font-weight: bold; }
-QPushButton#primary:hover { background: #2a7de0; }
-QPushButton#primary:disabled { background: #9db9de; border-color: #9db9de; }
-QLineEdit, QComboBox, QDoubleSpinBox, QSpinBox, QPlainTextEdit { background: white; border: 1px solid #c8cfd8;
-    border-radius: 3px; padding: 3px; }
-QTableWidget { background: white; gridline-color: #e6e9ee; alternate-background-color: #f7f9fb; }
-QHeaderView::section { background: #eef1f5; border: none; border-right: 1px solid #dde2e8; padding: 4px; }
-QTabWidget::pane { border: 1px solid #dfe3e8; background: white; }
-QTabBar::tab { padding: 6px 12px; }
-QTabBar::tab:selected { background: white; font-weight: bold; }
-QTextBrowser { background: white; border: 1px solid #dfe3e8; }
-QProgressBar { border: none; background: #e3e7ec; border-radius: 3px; }
-QProgressBar::chunk { background: #35c2a1; border-radius: 3px; }
-QScrollArea { border: none; }
-"""
+__all__ = ["MainWindow", "QSS", "apply_theme", "run_gui"]
+
+_NAV_CAPTIONS: dict[int, tuple[str, int]] = {
+    0: ("分析", 26),
+    5: ("帮助", 34),
+}
+
+_NAV_ICONS: tuple[str, ...] = (
+    "dos",
+    "cohp",
+    "charge",
+    "structure",
+    "gamma",
+    "input",
+    "method",
+    "log",
+)
+
+_PAGE_DESCS: tuple[str, ...] = (
+    "导入原生 .pdos / .dos 文件，绘制态密度与轨道投影并统计能带中心",
+    "基于 MO_KP 与 KS 矩阵计算 k 点 COHP / COOP / COBI 并导出 LOBSTER 文件",
+    "由 MO_KP 直接投影原子与轨道分辨 PDOS，并计算 Mulliken / Löwdin 电荷",
+    "三维查看晶体结构与周期镜像，点选原子并一键发送到 COHP 或 PDOS",
+    "适用于不写 &KPOINTS 的 OT 与对角化超胞算例，自动求解广义本征值",
+    "启用 DOS、k 点 COHP 与 Γ 点模式所需的 CP2K 输入片段与关键参数",
+    "CP2K BondDOS 的数学定义、规范约定与验证说明",
+    "查看数据读取、计算任务与更新检查的运行记录",
+)
+
+
+class _NavDelegate(QStyledItemDelegate):
+    """Paints rounded sidebar navigation pills plus group captions above rows 0 and 5."""
+
+    ROW_H = 38
+    SIDE_MARGIN = 8
+    ICON_SIZE = 18
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._icons_normal = [ui_icon(name, TEXT_2, self.ICON_SIZE) for name in _NAV_ICONS]
+        self._icons_active = [ui_icon(name, ACCENT, self.ICON_SIZE) for name in _NAV_ICONS]
+        self._icons_hover = [ui_icon(name, TEXT, self.ICON_SIZE) for name in _NAV_ICONS]
+
+    def sizeHint(self, option, index):
+        cap_h = _NAV_CAPTIONS.get(index.row(), ("", 0))[1]
+        return QSize(option.rect.width() or 208, self.ROW_H + cap_h + 2)
+
+    def paint(self, painter: QPainter, option, index):
+        row = index.row()
+        cap_text, cap_h = _NAV_CAPTIONS.get(row, ("", 0))
+        rect = option.rect
+
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        if cap_h > 0:
+            cap_font = QFont(option.font)
+            cap_font.setPointSizeF(8.3)
+            cap_font.setWeight(QFont.Weight.DemiBold)
+            painter.setFont(cap_font)
+            painter.setPen(QColor(TEXT_3))
+            top_pad = max(0, cap_h - 20)
+            cap_rect = QRectF(rect.left() + 18, rect.top() + top_pad, rect.width() - 26, 20)
+            painter.drawText(cap_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, cap_text)
+
+        pill = QRectF(
+            rect.left() + self.SIDE_MARGIN,
+            rect.top() + cap_h + 1,
+            rect.width() - 2 * self.SIDE_MARGIN,
+            self.ROW_H - 2,
+        )
+        is_sel = bool(option.state & QStyle.StateFlag.State_Selected)
+        is_hov = bool(option.state & QStyle.StateFlag.State_MouseOver)
+
+        if is_sel:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(ACCENT_SOFT))
+            painter.drawRoundedRect(pill, 8.0, 8.0)
+            text_color = QColor(ACCENT)
+            ic = self._icons_active[row] if row < len(self._icons_active) else None
+        elif is_hov:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(NAV_HOVER))
+            painter.drawRoundedRect(pill, 8.0, 8.0)
+            text_color = QColor(TEXT)
+            ic = self._icons_hover[row] if row < len(self._icons_hover) else None
+        else:
+            text_color = QColor(TEXT_2)
+            ic = self._icons_normal[row] if row < len(self._icons_normal) else None
+
+        icon_x = pill.left() + 12
+        icon_y = pill.center().y() - self.ICON_SIZE / 2.0
+        if ic is not None:
+            pm = ic.pixmap(self.ICON_SIZE, self.ICON_SIZE)
+            painter.drawPixmap(int(round(icon_x)), int(round(icon_y)), pm)
+
+        item_font = QFont(option.font)
+        item_font.setPointSizeF(9.5)
+        item_font.setWeight(QFont.Weight.DemiBold if is_sel else QFont.Weight.Medium)
+        painter.setFont(item_font)
+        painter.setPen(text_color)
+        text_rect = QRectF(icon_x + self.ICON_SIZE + 10, pill.top(), pill.width() - 48, pill.height())
+        painter.drawText(
+            text_rect,
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            str(index.data(Qt.ItemDataRole.DisplayRole) or ""),
+        )
+        painter.restore()
+
+
+def _wrap_in_card(widget: QWidget, margins=(0, 0, 0, 0)) -> QFrame:
+    return card(title=None, layout=widget, margins=margins, spacing=0)
 
 
 class MainWindow(QMainWindow):
@@ -56,10 +185,15 @@ class MainWindow(QMainWindow):
         self.resize(1480, 920)
         self.session = BondSession()
 
+        self._status_bar = QStatusBar(self)
+        self._status_bar.setSizeGripEnabled(False)
+
         self.log_view = QPlainTextEdit()
+        self.log_view.setObjectName("logView")
         self.log_view.setReadOnly(True)
         self.log_view.setFont(QFont("Consolas", 9))
-        self.setStatusBar(QStatusBar())
+        self.log_view.setFrameShape(QFrame.Shape.NoFrame)
+        self.log_view.document().setDocumentMargin(16)
 
         self.dos = DosPage(self.log)
         self.loader = DataLoader(self.session, self.log, self.status, self)
@@ -73,72 +207,182 @@ class MainWindow(QMainWindow):
         self.cohp.loaded.connect(self.pop.on_loaded)
         self.cohp.loaded.connect(self.structure.on_loaded)
         self.cohp.bond_highlighted.connect(self.structure.set_highlighted_bond)
-        self.methods = QTextBrowser()
-        self.methods.setOpenExternalLinks(True)
-        doc = Path(resource_path("docs/方法说明.md"))
-        if doc.exists():
-            self.methods.setMarkdown(doc.read_text(encoding="utf-8"))
-        else:
-            self.methods.setPlainText("缺少 docs/方法说明.md")
 
-        self.cp2k_doc = QTextBrowser()
-        self.cp2k_doc.setOpenExternalLinks(True)
-        doc = Path(resource_path("docs/CP2K输入设置.md"))
-        if doc.exists():
-            self.cp2k_doc.setMarkdown(doc.read_text(encoding="utf-8"))
-        else:
-            self.cp2k_doc.setPlainText("缺少 docs/CP2K输入设置.md")
+        self.methods = self._make_doc_browser("docs/方法说明.md", "缺少 docs/方法说明.md")
+        self.cp2k_doc = self._make_doc_browser("docs/CP2K输入设置.md", "缺少 docs/CP2K输入设置.md")
 
         self.stack = QStackedWidget()
         self.nav = QListWidget()
         self.nav.setObjectName("nav")
-        self.nav.setFixedWidth(190)
-        self.nav.setIconSize(QSize(20, 20))
-        pages = [("态密度 DOS / PDOS", self.dos), ("k 点成键 COHP", self.cohp), ("电荷与原子 PDOS", self.pop),
-                 ("结构 / 选原子", self.structure), ("Γ 点模式（无 k 点）", self.gamma),
-                 ("CP2K 输入设置", self.cp2k_doc), ("方法说明", self.methods), ("运行日志", self.log_view)]
+        self.nav.setMouseTracking(True)
+        self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.nav.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.nav.setIconSize(QSize(18, 18))
+        self.nav.setItemDelegate(_NavDelegate(self.nav))
+
+        pages = [
+            ("态密度 DOS / PDOS", self.dos),
+            ("k 点成键 COHP", self.cohp),
+            ("电荷与原子 PDOS", self.pop),
+            ("结构 / 选原子", self.structure),
+            ("Γ 点模式（无 k 点）", self.gamma),
+            ("CP2K 输入设置", _wrap_in_card(self.cp2k_doc)),
+            ("方法说明", _wrap_in_card(self.methods)),
+            ("运行日志", _wrap_in_card(self.log_view, margins=(4, 4, 4, 4))),
+        ]
+        self._page_titles = [name for name, _ in pages]
         for name, w in pages:
             QListWidgetItem(name, self.nav)
             self.stack.addWidget(w)
-        self.nav.currentRowChanged.connect(self.stack.setCurrentIndex)
+
+        # ---- page header (right column)
+        self._page_title_lbl = QLabel("", self)
+        set_role(self._page_title_lbl, "pageTitle")
+        self._page_desc_lbl = QLabel("", self)
+        set_role(self._page_desc_lbl, "pageDesc")
+        header_w = QWidget(self)
+        hl = QVBoxLayout(header_w)
+        hl.setContentsMargins(20, 16, 20, 10)
+        hl.setSpacing(2)
+        hl.addWidget(self._page_title_lbl)
+        hl.addWidget(self._page_desc_lbl)
+
+        self.nav.currentRowChanged.connect(self._on_page_changed)
         self.cohp.pick_in_structure.connect(lambda: self.nav.setCurrentRow(3))
         self.pop.pick_in_structure.connect(lambda: self.nav.setCurrentRow(3))
         self.gamma.open_page.connect(self.nav.setCurrentRow)
         self.nav.setCurrentRow(0)
 
+        # ---- sidebar (208 px full window height)
         side = QWidget()
         side.setObjectName("side")
-        side.setStyleSheet("#side { background: #14324f; }")
+        side.setFixedWidth(208)
         sl = QVBoxLayout(side)
         sl.setContentsMargins(0, 0, 0, 0)
-        brand = QLabel()
-        brand.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        pm = app_icon().pixmap(64, 64)
+        sl.setSpacing(0)
+
+        brand_row = QWidget(side)
+        bl = QHBoxLayout(brand_row)
+        bl.setContentsMargins(16, 18, 12, 14)
+        bl.setSpacing(10)
+        brand_icon = QLabel(brand_row)
+        brand_icon.setFixedSize(34, 34)
+        pm = app_icon().pixmap(34, 34)
         if not pm.isNull():
-            brand.setPixmap(pm)
-        brand.setStyleSheet("background:#14324f; padding-top:16px;")
-        title = QLabel("CP2K BondDOS")
-        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        title.setStyleSheet("background:#14324f; color:white; font-size:13pt; font-weight:bold; padding:6px;")
-        ver = QLabel(f"v{__version__} · CP2K 2026.2+")
-        ver.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        ver.setStyleSheet("background:#14324f; color:#9fb4c8; padding-bottom:12px;")
-        sl.addWidget(brand)
-        sl.addWidget(title)
-        sl.addWidget(ver)
+            brand_icon.setPixmap(pm)
+            brand_icon.setScaledContents(True)
+        title_col = QVBoxLayout()
+        title_col.setContentsMargins(0, 0, 0, 0)
+        title_col.setSpacing(0)
+        title = QLabel("CP2K BondDOS", brand_row)
+        tf = QFont(title.font())
+        tf.setPointSizeF(12.2)
+        tf.setWeight(QFont.Weight.DemiBold)
+        title.setFont(tf)
+        title.setStyleSheet(f"color: {TEXT};")
+        sub = QLabel("态密度与成键分析", brand_row)
+        set_role(sub, "caption")
+        title_col.addWidget(title)
+        title_col.addWidget(sub)
+        bl.addWidget(brand_icon)
+        bl.addLayout(title_col, 1)
+
+        footer = QWidget(side)
+        footer.setObjectName("sideFooter")
+        fl = QVBoxLayout(footer)
+        fl.setContentsMargins(16, 10, 12, 12)
+        fl.setSpacing(6)
+        ver = QLabel(f"v{__version__} · CP2K 2026.2+", footer)
+        set_role(ver, "caption")
+
+        self.update_btn = QToolButton(footer)
+        self.update_btn.setObjectName("updateBtn")
+        self.update_btn.setText("检查更新")
+        self.update_btn.setIcon(ui_icon("refresh", TEXT_2, 15))
+        self.update_btn.setIconSize(QSize(15, 15))
+        self.update_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.update_btn.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+        self.update_btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        update_menu = QMenu(self.update_btn)
+        self.act_check_now = update_menu.addAction("立即检查", self.check_updates_manual)
+        self.act_auto_check = update_menu.addAction("启动时自动检查")
+        self.act_auto_check.setCheckable(True)
+        self.act_auto_check.setChecked(is_auto_check_enabled())
+        self.act_auto_check.toggled.connect(set_auto_check_enabled)
+        self.update_btn.setMenu(update_menu)
+        self.update_btn.clicked.connect(self.check_updates_manual)
+
+        fl.addWidget(ver)
+        fl.addWidget(self.update_btn)
+
+        sl.addWidget(brand_row)
         sl.addWidget(self.nav, 1)
+        sl.addWidget(footer)
+
+        # ---- right column: update bar -> page header -> stack (with 20 px margins) -> status bar
+        self.update_bar = UpdateBar(on_status=self.status, parent=self)
+        stack_wrap = QWidget(self)
+        sw_lay = QVBoxLayout(stack_wrap)
+        sw_lay.setContentsMargins(20, 0, 20, 16)
+        sw_lay.setSpacing(12)
+        sw_lay.addWidget(self.stack, 1)
+
+        right = QWidget()
+        right.setObjectName("rightCol")
+        rl = QVBoxLayout(right)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rl.setSpacing(0)
+        rl.addWidget(self.update_bar)
+        rl.addWidget(header_w)
+        rl.addWidget(stack_wrap, 1)
+        rl.addWidget(self._status_bar)
 
         central = QWidget()
+        central.setObjectName("workspace")
         lay = QHBoxLayout(central)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
         lay.addWidget(side)
-        lay.addWidget(self.stack, 1)
+        lay.addWidget(right, 1)
         self.setCentralWidget(central)
+
         self.tray = None
+        self._closing = False
+        self._notified_versions: set[str] = set()
         self._setup_tray()
+
+        self.update_checker = UpdateChecker(self)
+        self.update_checker.started.connect(self._on_update_check_started)
+        self.update_checker.found.connect(self._on_update_found)
+        self.update_checker.failed.connect(self._on_update_failed)
+
         task_events().finished.connect(self._on_task_finished)
         self.log(f"CP2K BondDOS {__version__} 启动")
+        self._restore_cached_update()
+        QTimer.singleShot(AUTO_CHECK_DELAY_MS, self, self._maybe_auto_check)
+
+    def _make_doc_browser(self, rel_path: str, missing_msg: str) -> QTextBrowser:
+        b = QTextBrowser()
+        b.setOpenExternalLinks(True)
+        b.setFrameShape(QFrame.Shape.NoFrame)
+        doc_obj = b.document()
+        doc_obj.setDocumentMargin(32)
+        p = Path(resource_path(rel_path))
+        if p.exists():
+            show_markdown(b, p.read_text(encoding="utf-8"))
+        else:
+            b.setPlainText(missing_msg)
+        return b
+
+    def _on_page_changed(self, row: int):
+        if 0 <= row < self.stack.count():
+            self.stack.setCurrentIndex(row)
+            self._page_title_lbl.setText(self._page_titles[row])
+            self._page_desc_lbl.setText(_PAGE_DESCS[row] if row < len(_PAGE_DESCS) else "")
+
+    def statusBar(self) -> QStatusBar:
+        """Keep statusBar() pointing to the status bar mounted inside the right column."""
+        return self._status_bar
 
     def log(self, text):
         self.log_view.appendPlainText(str(text))
@@ -156,6 +400,7 @@ class MainWindow(QMainWindow):
         menu = QMenu(self)
         menu.addAction("显示主窗口", self.show_from_tray)
         menu.addAction("运行日志", lambda: (self.show_from_tray(), self.nav.setCurrentRow(self.stack.count() - 1)))
+        menu.addAction("检查更新", lambda: (self.show_from_tray(), self.check_updates_manual()))
         menu.addSeparator()
         menu.addAction("退出", self.close)
         tray.setContextMenu(menu)
@@ -192,7 +437,72 @@ class MainWindow(QMainWindow):
             self.tray.showMessage("CP2K BondDOS · 出错", "后台任务出错，详情见「运行日志」",
                                   QSystemTrayIcon.MessageIcon.Warning, 8000)
 
+    # ------------------------------------------------------------------ updates
+    def _restore_cached_update(self):
+        """Show an already known newer version; no tray message, the window is about to open anyway."""
+        info = load_cached_release(__version__)
+        if info is not None and is_auto_check_enabled() and not is_version_skipped(info.version):
+            self.update_bar.show_release(info, __version__)
+
+    def _maybe_auto_check(self):
+        if self._closing or auto_check_disabled() or not is_check_due():
+            return
+        self.update_checker.start(manual=False)
+
+    def check_updates_manual(self):
+        if self._closing:
+            return
+        self.update_checker.start(manual=True)
+
+    def _on_update_check_started(self, _manual: bool):
+        self.update_btn.setEnabled(False)
+        self.update_btn.setText("正在检查…")
+
+    def _reset_update_button(self):
+        self.update_btn.setEnabled(True)
+        self.update_btn.setText("检查更新")
+
+    def _notify_update_tray(self, info: update.ReleaseInfo):
+        if self.tray is None:
+            return
+        if self.isActiveWindow() and not self.isMinimized():
+            return
+        ver = update.normalize_version(info.version)
+        if ver in self._notified_versions:
+            return
+        self._notified_versions.add(ver)
+        self.tray.showMessage(
+            "CP2K BondDOS · 有新版本",
+            f"发现新版本 v{ver}（当前 v{__version__}），点击查看",
+            QSystemTrayIcon.MessageIcon.Information,
+            8000,
+        )
+
+    def _on_update_found(self, info, manual: bool):
+        self._reset_update_button()
+        record_check_success()
+        if info is not None and update.is_newer(info.version, __version__):
+            save_cached_release(info)
+            if manual or not is_version_skipped(info.version):
+                self.update_bar.show_release(info, __version__)
+                self._notify_update_tray(info)
+            return
+        clear_cached_release()
+        if manual:
+            msg = f"已是最新版本（v{__version__}）"
+            self.status(msg)
+            info_box(self, "检查更新", msg)
+
+    def _on_update_failed(self, message: str, manual: bool):
+        self._reset_update_button()
+        self.log(f"检查更新失败：{message}")
+        if manual:
+            self.status(f"检查更新失败：{message}")
+            error_box(self, "检查更新失败", f"{message}\n也可以打开发布页查看：{update.RELEASES_PAGE}")
+
     def closeEvent(self, event):
+        self._closing = True
+        self.update_checker.shutdown()
         if self.tray is not None:
             self.tray.hide()
         self.loader.wait_idle(5000)

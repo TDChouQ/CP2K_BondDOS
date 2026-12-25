@@ -5,6 +5,7 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("BONDDOS_NO_DIALOG", "1")
+os.environ.setdefault("BONDDOS_NO_UPDATE_CHECK", "1")
 
 import pytest  # noqa: E402
 

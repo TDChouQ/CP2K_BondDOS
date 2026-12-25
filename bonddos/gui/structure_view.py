@@ -11,6 +11,7 @@ from PySide6.QtGui import (QBrush, QColor, QFont, QFontDatabase, QFontMetricsF, 
 from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
 from ..structure import (Camera, StructureScene, atom_distance, bond_angle, dihedral_angle)
+from .theme import ACCENT, SIDEBAR, TEXT, TEXT_3
 
 _CELL_EDGES = (
     (0, 1), (0, 2), (0, 4),
@@ -93,6 +94,7 @@ class StructureView(QWidget):
         self._press_btn = Qt.MouseButton.NoButton
         self._dragging = False
         self._needs_fit = True
+        self._user_zoomed = False      # keep the zoom/pan chosen by the user when the widget is resized
         self._ui_font = QFont("Microsoft YaHei UI", 9)
 
     # ------------------------------------------------------------------ configuration
@@ -162,6 +164,7 @@ class StructureView(QWidget):
             pts = pts[:self.scene.n_home]
         self.camera.fit(pts, w, h, padding=0.76, cell=self.scene.cell if self._show_cell else None)
         self._needs_fit = False
+        self._user_zoomed = False
 
     def selected_scene_indices(self) -> list[int]:
         return list(self._selected)
@@ -268,7 +271,7 @@ class StructureView(QWidget):
         w = int(width or max(self.width(), 640))
         h = int(height or max(self.height(), 480))
         img = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
-        img.fill(QColor("#f9fbfd"))
+        img.fill(QColor(SIDEBAR))
         p = QPainter(img)
         try:
             self._paint(p, w, h, fit_override=(width is not None or height is not None))
@@ -286,13 +289,13 @@ class StructureView(QWidget):
     def _paint(self, p: QPainter, w: int, h: int, fit_override: bool = False):
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
-        p.fillRect(0, 0, w, h, QColor("#f9fbfd"))
+        p.fillRect(0, 0, w, h, QColor(SIDEBAR))
         p.setFont(self._ui_font)
 
         if self.scene is None or not self.scene.atoms:
-            p.setPen(QColor("#6b7280"))
+            p.setPen(QColor(TEXT_3))
             f = QFont(self._ui_font)
-            f.setPointSize(11)
+            f.setPointSize(10)
             p.setFont(f)
             p.drawText(QRectF(0, 0, w, h), Qt.AlignmentFlag.AlignCenter,
                        "尚未加载结构\n可在顶部读取 .mokp，或点击右侧「打开结构文件」")
@@ -465,7 +468,7 @@ class StructureView(QWidget):
                 x2, y2 = float(p2[0]), float(p2[1])
                 p.setOpacity(alpha)
                 if is_hi:
-                    hi_pen = QPen(QColor("#00a896"), sw + 5.0)
+                    hi_pen = QPen(QColor(ACCENT), sw + 5.0)
                     hi_pen.setCapStyle(Qt.PenCapStyle.FlatCap)
                     p.setPen(hi_pen)
                     p.drawLine(QPointF(x1, y1), QPointF(x2, y2))
@@ -492,7 +495,7 @@ class StructureView(QWidget):
             elif kind == "extra_hi":
                 _, p1, p2 = payload
                 p.setOpacity(0.95)
-                pen = QPen(QColor("#00a896"), 4.2, Qt.PenStyle.DashLine)
+                pen = QPen(QColor(ACCENT), 4.2, Qt.PenStyle.DashLine)
                 pen.setCapStyle(Qt.PenCapStyle.RoundCap)
                 p.setPen(pen)
                 p.drawLine(QPointF(float(p1[0]), float(p1[1])), QPointF(float(p2[0]), float(p2[1])))
@@ -525,7 +528,7 @@ class StructureView(QWidget):
                 if is_hi:
                     p.setOpacity(1.0)
                     p.setBrush(Qt.BrushStyle.NoBrush)
-                    p.setPen(QPen(QColor("#00a896"), 2.8))
+                    p.setPen(QPen(QColor(ACCENT), 2.8))
                     p.drawEllipse(QPointF(sx, sy), r + 4.2, r + 4.2)
                 if is_sel:
                     p.setOpacity(1.0)
@@ -537,7 +540,7 @@ class StructureView(QWidget):
                 elif is_hov:
                     p.setOpacity(0.95)
                     p.setBrush(Qt.BrushStyle.NoBrush)
-                    p.setPen(QPen(QColor("#1f6fd1"), 2.0, Qt.PenStyle.DashLine))
+                    p.setPen(QPen(QColor(ACCENT), 2.0, Qt.PenStyle.DashLine))
                     p.drawEllipse(QPointF(sx, sy), r + 2.5, r + 2.5)
 
                 # Label attached to this atom (dark text + white translucent halo; prime for image atoms)
@@ -567,7 +570,7 @@ class StructureView(QWidget):
                             for dx_o, dy_o in ((-1.1, 0), (1.1, 0), (0, -1.1), (0, 1.1),
                                                 (-0.9, -0.9), (0.9, -0.9), (-0.9, 0.9), (0.9, 0.9)):
                                 p.drawText(rect.translated(dx_o, dy_o), Qt.AlignmentFlag.AlignCenter, txt)
-                            p.setPen(QColor("#64748b") if atom.is_image else QColor("#1f2328"))
+                            p.setPen(QColor("#64748b") if atom.is_image else QColor(TEXT))
                             p.drawText(rect, Qt.AlignmentFlag.AlignCenter, txt)
 
                 # Selection click-order badge (always visible on top of sphere corner)
@@ -680,6 +683,9 @@ class StructureView(QWidget):
     # ------------------------------------------------------------------ input events
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        # data can arrive before this page has its final size, so refit until the user zooms or pans
+        if not self._user_zoomed:
+            self._needs_fit = True
         self._fit_if_needed()
 
     def mousePressEvent(self, event):
@@ -703,6 +709,7 @@ class StructureView(QWidget):
                     self.camera.rotate_trackball(dx, dy, self.width(), self.height())
                 elif buttons & (Qt.MouseButton.RightButton | Qt.MouseButton.MiddleButton):
                     self.camera.pan_by(dx, dy)
+                    self._user_zoomed = True
                 self._last_pos = pos
                 self.update()
             event.accept()
@@ -751,6 +758,7 @@ class StructureView(QWidget):
         delta = event.angleDelta().y()
         if delta != 0:
             self.camera.zoom_by(1.12 ** (delta / 120.0))
+            self._user_zoomed = True
             self.update()
         event.accept()
 

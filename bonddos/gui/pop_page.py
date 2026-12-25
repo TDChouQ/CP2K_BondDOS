@@ -5,15 +5,15 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QSplitter, QScrollArea, QLabel,
+from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QSplitter, QLabel,
                                QPlainTextEdit, QCheckBox, QFileDialog, QTabWidget)
 
 from ..dosanalysis import Series, DosProject, write_series_csv, write_stats_csv
 from ..kspace import parse_atom_selection
 from ..plotting import draw_lines
 from ..population import PDOSGroup, gross_populations
-from .common import (PlotPanel, Worker, combo, make_table, set_row, fmt, group, form, last_dir, remember_dir,
-                     error_box, dspin)
+from .common import (PlotPanel, Worker, combo, make_table, set_row, fit_table_columns, fmt, group, form, card,
+                     plot_table_splitter, side_panel, set_role, last_dir, remember_dir, error_box, dspin)
 from .loader import DataLoader, LoaderBar
 
 RES = [("总和", "total"), ("s/p/d/f", "l"), ("磁量子数 (px, dxy…)", "lm"), ("基组壳层", "shell")]
@@ -74,51 +74,51 @@ class PopPage(QWidget):
         note = QLabel("在顶部读取 .mokp 即可计算（无需 KS 矩阵）。能量网格、展宽和能量零点沿用“k 点成键”页的设置。"
                       "原子分辨 PDOS 直接由 MO_KP 的系数与 S(k) 投影得到，无需在 CP2K 中拆成单独 KIND。")
         note.setWordWrap(True)
-        note.setStyleSheet("color:#666;")
+        set_role(note, "hint")
         gl.addWidget(note)
         cl = QVBoxLayout()
+        cl.setSpacing(8)
         cl.addWidget(self.b_charge)
         h = QHBoxLayout()
         h.addWidget(b_chg)
         cl.addLayout(h)
+        exp_row = QHBoxLayout()
+        exp_row.setSpacing(8)
+        exp_row.addWidget(b_csv, 1)
+        exp_row.addWidget(b_stat, 1)
         left = QWidget()
         ll = QVBoxLayout(left)
+        ll.setContentsMargins(0, 0, 4, 0)
+        ll.setSpacing(12)
         ll.addWidget(group("原子 / 轨道分辨 PDOS（k 点）", gl))
         ll.addWidget(group("电荷与布居", cl))
-        h = QHBoxLayout()
-        h.addWidget(b_csv)
-        h.addWidget(b_stat)
-        ll.addLayout(h)
+        ll.addWidget(card(layout=exp_row, margins=(16, 12, 16, 12), spacing=8))
         ll.addStretch(1)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setWidget(left)
-        scroll.setMinimumWidth(360)
+        scroll = side_panel(left, min_width=360, max_width=400)
 
-        self.plot = PlotPanel()
+        self.plot = PlotPanel(hint="读取 .mokp 并点击左侧「计算原子 PDOS」")
         self.plot.redraw_cb = self.redraw
         self.stats = make_table(["名称", "通道", "自旋", "积分", "中心 ε (eV)", "宽度", "偏度", "峰度", "填充率",
-                                 "E≤0 中心", "上边缘 (eV)"])
+                                 "E≤0 中心", "上边缘 (eV)"], stretch_last=False)
         self.charges = make_table(["原子", "元素", "Z_eff", "Mulliken 布居", "Mulliken 电荷", "Löwdin 布居",
-                                   "Löwdin 电荷", "Mulliken 磁矩", "Löwdin 磁矩"])
-        self.gross = make_table(["原子", "元素", "壳层", "l", "轨道", "Mulliken (up/总)", "Mulliken (down)", "合计"])
+                                   "Löwdin 电荷", "Mulliken 磁矩", "Löwdin 磁矩"], stretch_last=False)
+        self.gross = make_table(["原子", "元素", "壳层", "l", "轨道", "Mulliken (up/总)", "Mulliken (down)", "合计"],
+                                stretch_last=False)
         tabs = QTabWidget()
         tabs.addTab(self.stats, "PDOS 统计（能带中心等）")
         tabs.addTab(self.charges, "原子电荷")
         tabs.addTab(self.gross, "轨道布居 (GROSSPOP)")
         self.tabs = tabs
-        right = QSplitter(Qt.Orientation.Vertical)
-        right.addWidget(self.plot)
-        right.addWidget(tabs)
-        right.setStretchFactor(0, 3)
-        right.setStretchFactor(1, 2)
+        tabs_card = card(layout=tabs, margins=(12, 6, 12, 12), spacing=0)
+        right = plot_table_splitter(self.plot, tabs_card)
         split = QSplitter(Qt.Orientation.Horizontal)
         split.addWidget(scroll)
         split.addWidget(right)
+        split.setStretchFactor(0, 0)
         split.setStretchFactor(1, 1)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(2)
+        lay.setSpacing(12)
         lay.addWidget(self.loader_bar)
         lay.addWidget(split, 1)
 
@@ -222,6 +222,7 @@ class PopPage(QWidget):
                                     fmt(r["width"]), fmt(r["skewness"], 3), fmt(r["kurtosis"], 3),
                                     fmt(r["filling"], 3), fmt(r["occ_center"]), fmt(r["upper_edge"])],
                     align_right_from=3)
+        fit_table_columns(self.stats)
         self.tabs.setCurrentIndex(0)
 
     def redraw(self):
@@ -254,11 +255,13 @@ class PopPage(QWidget):
                     fmt(pm.moments[i]) if pm.moments is not None else "—",
                     fmt(pl.moments[i]) if pl.moments is not None else "—"]
             set_row(self.charges, i, vals, align_right_from=2)
+        fit_table_columns(self.charges)
         rows = gross_populations(sysm, pm)
         self.gross.setRowCount(len(rows))
         for i, r in enumerate(rows):
             set_row(self.gross, i, [r[0], r[1], r[2], r[3], r[4], fmt(r[5]), fmt(r[6]) if r[6] is not None else "—",
                                     fmt(r[7])], align_right_from=5)
+        fit_table_columns(self.gross)
         self.tabs.setCurrentIndex(1)
         self.status("布居分析完成")
         self.log(f"[电荷] Mulliken 电荷和 = {pm.charges.sum():.5f}，Löwdin 电荷和 = {pl.charges.sum():.5f}")

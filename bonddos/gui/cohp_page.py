@@ -6,8 +6,8 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLineEdit, QSplitter, QScrollArea,
-                               QFileDialog, QLabel, QCheckBox, QTextBrowser, QTableWidgetItem, QComboBox,
+from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLineEdit, QSplitter,
+                               QFileDialog, QLabel, QCheckBox, QTextBrowser, QTableWidgetItem,
                                QProgressBar, QTabWidget, QAbstractItemView)
 
 from ..bonding import QLABEL
@@ -15,9 +15,11 @@ from ..mokp import find_ks_sets
 from ..session import BondRequest, write_config, parse_config
 from ..constants import FWHM_PER_SIGMA
 from ..plotting import draw_cohp
-from .common import (PlotPanel, Worker, dspin, combo, make_table, set_row, fmt, group, form, last_dir,
-                     remember_dir, error_box, info_box)
+from .common import (FitPopupComboBox, PlotPanel, Worker, dspin, combo, make_table, set_row, fit_table_columns,
+                     fmt, group, form, card, plot_table_splitter, side_panel, set_role, make_flat, last_dir, remember_dir,
+                     error_box, info_box)
 from .loader import DataLoader, LoaderBar
+from .theme import ACCENT, ERR, OK, WARN, summary_css
 
 BASES = [("直接 Gaussian AO（默认）", "ao"), ("Löwdin 正交化（ICOHP 数值偏大，仅定性）", "lowdin")]
 GAUGES = [("共价键能 E_cov：H − ½(ε_μ+ε_ν)S（默认，平移不变）", "ecov"),
@@ -48,23 +50,26 @@ class CohpPage(QWidget):
         self.loader_bar = LoaderBar(loader, auto_detect_ks=True, options_provider=self._load_options)
         self.mokp = self.loader_bar.mokp
         self.ksdir = self.loader_bar.ksdir
-        self.ksset = QComboBox()
+        self.ksset = FitPopupComboBox()
         self.loader.paths_changed.connect(lambda _m, _k: self.refresh_sets())
         self.periodic = combo(PERIODIC)
         self.triangle = combo([("自动识别（完整矩阵或上三角）", "FULL"), ("上三角 (UPPER_TRIANGULAR T)", "UPPER")])
         self.electrons = QLineEdit()
         self.electrons.setPlaceholderText("可选，用于核对")
-        b_demo = QPushButton("生成演示数据…")
+        b_demo = make_flat(QPushButton("生成演示数据…"))
         b_demo.clicked.connect(self.make_demo)
-        b_imp = QPushButton("导入 cohp.in…")
+        b_imp = make_flat(QPushButton("导入 cohp.in…"))
         b_imp.clicked.connect(self.import_config)
         inp = form(("KS 文件组", self.ksset), ("周期方向", self.periodic),
                    ("CSR 存储", self.triangle), ("预期电子数", self.electrons))
         il = QVBoxLayout()
+        il.setSpacing(8)
         il.addLayout(inp)
         h = QHBoxLayout()
+        h.setSpacing(6)
         h.addWidget(b_imp)
         h.addWidget(b_demo)
+        h.addStretch(1)
         il.addLayout(h)
 
         # ---------------- settings
@@ -80,6 +85,7 @@ class CohpPage(QWidget):
         self.spins = combo(SPINS)
         self.fwhm = dspin(0.2355, 0.001, 5, 0.05, 4, " eV")
         self.sigma_lbl = QLabel()
+        set_role(self.sigma_lbl, "caption")
         self.fwhm.valueChanged.connect(lambda v: self.sigma_lbl.setText(f"σ = {v / FWHM_PER_SIGMA:.4f} eV"))
         self.fwhm.valueChanged.emit(self.fwhm.value())
         self.emin = dspin(-15, -500, 500, 1, 2, " eV")
@@ -106,7 +112,8 @@ class CohpPage(QWidget):
                                        sorted(self.bonds.selectionModel().selectedRows(), key=lambda x: -x.row())])
         b_pick = QPushButton("在结构图中点选…")
         b_pick.clicked.connect(self.pick_in_structure.emit)
-        self.auto = QCheckBox("自动搜索距离范围内的所有键（类 LOBSTER cohpGenerator）")
+        self.auto = QCheckBox("自动搜索距离范围内的所有键")
+        self.auto.setToolTip("类似 LOBSTER 的 cohpGenerator")
         self.dmin = dspin(1.0, 0, 20, 0.1, 2, " Å")
         self.dmax = dspin(3.0, 0, 20, 0.1, 2, " Å")
         self.el_a = QLineEdit()
@@ -128,13 +135,11 @@ class CohpPage(QWidget):
         hint = QLabel("原子编号与 CP2K &COORD 顺序一致（从 1 开始）。平移 R 以 CP2K 打印的原始坐标为准；"
                       "“ALL” 列出所有等距最近镜像；“PAIR” 把 A–B 的全部周期镜像合计。")
         hint.setWordWrap(True)
-        hint.setStyleSheet("color:#666;")
+        set_role(hint, "hint")
         bl.addWidget(hint)
         self.gamma_pair_hint = QLabel("当前数据为 Γ 点模式：所有键定义将自动按 PAIR 模式（A–B 全部周期镜像合计）计算。")
         self.gamma_pair_hint.setWordWrap(True)
-        self.gamma_pair_hint.setStyleSheet(
-            "color:#0f766e; background:#ecfdf5; border:1px solid #99f6e4; border-radius:4px; padding:4px 6px;"
-        )
+        set_role(self.gamma_pair_hint, "info")
         self.gamma_pair_hint.setVisible(False)
         bl.addWidget(self.gamma_pair_hint)
 
@@ -146,45 +151,60 @@ class CohpPage(QWidget):
         self.b_cancel.setEnabled(False)
         b_export = QPushButton("导出全部结果…")
         b_export.clicked.connect(self.export)
-        b_save = QPushButton("另存 cohp.in…")
+        b_save = make_flat(QPushButton("另存 cohp.in…"))
         b_save.clicked.connect(self.save_config)
         self.progress = QProgressBar()
         self.progress.setRange(0, 1000)
         self.progress.setTextVisible(False)
-        self.progress.setMaximumHeight(8)
+        self.progress.setFixedHeight(4)
+        self.progress.setVisible(False)
         rl = QVBoxLayout()
+        rl.setSpacing(8)
         h = QHBoxLayout()
-        h.addWidget(self.b_run)
+        h.setSpacing(8)
+        h.addWidget(self.b_run, 1)
         h.addWidget(self.b_cancel)
         rl.addLayout(h)
         h = QHBoxLayout()
-        h.addWidget(b_export)
+        h.setSpacing(6)
+        h.addWidget(b_export, 1)
         h.addWidget(b_save)
         rl.addLayout(h)
         rl.addWidget(self.progress)
 
         left = QWidget()
         ll = QVBoxLayout(left)
+        ll.setContentsMargins(0, 0, 4, 0)
+        ll.setSpacing(12)
         ll.addWidget(group("1 · 数据", il))
         ll.addWidget(group("2 · 分析设置", st))
         ll.addWidget(group("3 · 目标键", bl))
-        ll.addLayout(rl)
         ll.addStretch(1)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setWidget(left)
-        scroll.setMinimumWidth(430)
+        # The run buttons stay in view below the scrolling settings
+        run_wrap = QWidget()
+        rw = QVBoxLayout(run_wrap)
+        rw.setContentsMargins(0, 0, 14, 0)
+        rw.addWidget(card(layout=rl, margins=(16, 12, 16, 12), spacing=8))
+        left_col = QWidget()
+        lc = QVBoxLayout(left_col)
+        lc.setContentsMargins(0, 0, 0, 0)
+        lc.setSpacing(12)
+        lc.addWidget(side_panel(left, min_width=360, max_width=400), 1)
+        lc.addWidget(run_wrap)
 
         # ---------------- right
         self.summary = QTextBrowser()
         self.summary.setOpenExternalLinks(True)
-        self.results = make_table(["#", "键", "长度 (Å)", "R", "模式", "−ICOHP (eV)", "ICOOP", "ICOBI", "状态"])
+        self.summary.document().setDocumentMargin(16)
+        self.summary.document().setDefaultStyleSheet(summary_css())
+        self.results = make_table(["#", "键", "长度 (Å)", "R", "模式", "−ICOHP (eV)", "ICOOP", "ICOBI", "状态"],
+                                  stretch_last=False)
         self.results.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.results.itemSelectionChanged.connect(self.on_select)
         self.results.setSortingEnabled(False)
-        self.orbtable = make_table(["轨道 A", "轨道 B", "积分"])
+        self.orbtable = make_table(["轨道 A", "轨道 B", "积分"], stretch_last=False)
 
-        self.plot = PlotPanel(vertical_default=True)
+        self.plot = PlotPanel(vertical_default=True, hint="读取数据并计算后，在下表选择一根或多根键查看曲线")
         self.plot.redraw_cb = self.redraw
         self.q_plot = combo([("COHP", "cohp"), ("COOP", "coop"), ("COBI", "cobi")])
         self.negate = QCheckBox("−COHP（成键为正）")
@@ -193,41 +213,40 @@ class CohpPage(QWidget):
         self.show_int.setChecked(True)
         self.sum_sel = QCheckBox("所选键求和")
         self.spin_plot = combo([("全部自旋", "all"), ("up/α", 0), ("down/β", 1), ("up+down", "sum")])
-        self.channel = QComboBox()
+        self.channel = FitPopupComboBox()
         self.channel.addItem("总贡献", None)
         for w in (self.q_plot, self.spin_plot, self.channel):
             w.currentIndexChanged.connect(self.redraw)
         for w in (self.negate, self.show_int, self.sum_sel):
             w.toggled.connect(self.redraw)
         pc = QHBoxLayout()
-        for w in (QLabel("绘制"), self.q_plot, self.negate, self.show_int, self.sum_sel, self.spin_plot,
-                  QLabel("轨道对"), self.channel):
+        pc.setSpacing(12)
+        for w in (QLabel("绘制"), self.q_plot, self.negate, self.show_int, self.sum_sel, self.spin_plot):
             pc.addWidget(w)
         pc.addStretch(1)
-        pw = QWidget()
-        pl = QVBoxLayout(pw)
-        pl.setContentsMargins(0, 0, 0, 0)
-        pl.addLayout(pc)
-        pl.addWidget(self.plot, 1)
+        self.q_plot.setMinimumWidth(100)
+        self.spin_plot.setMinimumWidth(104)
+        self.channel.setMinimumWidth(104)
+        self.plot.add_footer(QLabel("轨道对"), self.channel)
+        self.plot.set_header(pc)
 
         tabs = QTabWidget()
         tabs.addTab(self.summary, "数据概况与检查")
         tabs.addTab(self.results, "成键结果")
         tabs.addTab(self.orbtable, "轨道分解积分")
         self.tabs = tabs
-        right = QSplitter(Qt.Orientation.Vertical)
-        right.addWidget(pw)
-        right.addWidget(tabs)
-        right.setStretchFactor(0, 3)
-        right.setStretchFactor(1, 2)
+        tabs_card = card(layout=tabs, margins=(12, 6, 12, 12), spacing=0)
+
+        right = plot_table_splitter(self.plot, tabs_card)
 
         split = QSplitter(Qt.Orientation.Horizontal)
-        split.addWidget(scroll)
+        split.addWidget(left_col)
         split.addWidget(right)
+        split.setStretchFactor(0, 0)
         split.setStretchFactor(1, 1)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(2)
+        lay.setSpacing(12)
         lay.addWidget(self.loader_bar)
         lay.addWidget(split, 1)
         self.summary.setHtml(WELCOME)
@@ -297,6 +316,8 @@ class CohpPage(QWidget):
         self.worker.finished.connect(self._on_finished)
         self.b_run.setEnabled(False)
         self.b_cancel.setEnabled(True)
+        self.progress.setValue(0)
+        self.progress.setVisible(True)
         self.status(busy_text)
         self.worker.start()
 
@@ -307,9 +328,11 @@ class CohpPage(QWidget):
     def _on_finished(self):
         self.b_run.setEnabled(True)
         self.b_cancel.setEnabled(False)
+        self.progress.setVisible(False)
 
     def _failed(self, msg, tb):
         self.progress.setValue(0)
+        self.progress.setVisible(False)
         self.status("出错")
         self.log(f"[COHP] 错误: {msg}\n{tb}")
         error_box(self, "处理失败", msg, tb)
@@ -340,10 +363,11 @@ class CohpPage(QWidget):
         s = self.session
         info = s.summary()
         rows = []
-        tag = " <span style='color:#0f766e;font-size:10pt'>[当前数据：Γ 点模式（无 &amp;KPOINTS，自行对角化）]</span>" if info.get("is_gamma_only") else ""
+        tag = (f" <span style='color:{ACCENT};font-size:9.5pt'>[当前数据：Γ 点模式（无 &amp;KPOINTS，自行对角化）]</span>"
+               if info.get("is_gamma_only") else "")
         rows.append(f"<h3>{html.escape(info['formula'])} · {info['atoms']} 原子{tag}</h3>")
         if info.get("is_gamma_only"):
-            rows.append("<p style='color:#0f766e'><b>当前数据：Γ 点模式</b>（自行求解 HC=SCε）；成键计算自动按 <b>PAIR</b>（A–B 全部周期镜像合计）处理。</p>")
+            rows.append(f"<p style='color:{ACCENT}'><b>当前数据：Γ 点模式</b>（自行求解 HC=SCε）；成键计算自动按 <b>PAIR</b>（A–B 全部周期镜像合计）处理。</p>")
         gap = "—" if info["gap"] is None else f"{info['gap']:.4f} eV"
         rows.append("<table cellpadding=3>")
         avail = []
@@ -353,9 +377,9 @@ class CohpPage(QWidget):
             avail += ["COOP", "COBI", "电荷", "原子 PDOS"]
         avail_txt = "、".join(avail) if avail else "无（缺少 H 和 S）"
         if not s.system.has_H and s.system.has_S:
-            avail_txt += " <span style='color:#b35900'>（缺 KS 矩阵，COHP 不可用）</span>"
+            avail_txt += f" <span style='color:{WARN}'>（缺 KS 矩阵，COHP 不可用）</span>"
         for k, v in [("AO / MO", f"{info['nao']} / {info['nmo']}"), ("k 点", f"{info['nkp']}（网格 {info['mesh']}，"
-                     f"{'完整等权网格' if info['full_mesh'] else '<b style=color:#c0392b>非完整网格</b>'}）"),
+                     f"{'完整等权网格' if info['full_mesh'] else f'<b style=color:{ERR}>非完整网格</b>'}）"),
                      ("自旋", "限制性 (RKS)" if info["nspins"] == 1 else "非限制性 (UKS)"),
                      ("哈密顿量", info["H"]), ("重叠矩阵 S(k)", "有" if info["S"] else "无"),
                      ("可用分析", avail_txt),
@@ -366,8 +390,8 @@ class CohpPage(QWidget):
             rows.append(f"<tr><td><b>{k}</b></td><td>{v}</td></tr>")
         rows.append("</table><h4>数据一致性检查</h4><table cellpadding=3>")
         for c in s.system.checks:
-            mark = "<span style='color:#1a7f37'>✔</span>" if c.ok else "<span style='color:#c0392b'>✘</span>"
-            note = "" if c.ok else f"<br><span style='color:#c0392b'>{html.escape(c.note)}</span>"
+            mark = f"<span style='color:{OK}'>✔</span>" if c.ok else f"<span style='color:{ERR}'>✘</span>"
+            note = "" if c.ok else f"<br><span style='color:{ERR}'>{html.escape(c.note)}</span>"
             rows.append(f"<tr><td>{mark}</td><td>{html.escape(c.name)}</td><td>{c.value:.3e}{note}</td></tr>")
         rows.append("</table>")
         g = s.gauge
@@ -375,11 +399,11 @@ class CohpPage(QWidget):
             ok = g["consistent"]
             rows.append(f"<p>{'✔' if ok else '✘'} 周期镜像相位约定检查（重叠矩阵随距离衰减）："
                         f"score(+)={g['score_plus']:.3g}，score(−)={g['score_minus']:.3g}"
-                        f"{'' if ok else '<br><b style=color:#c0392b>与预期相反，请勿使用 IMAGE 结果并联系开发者</b>'}</p>")
+                        f"{'' if ok else f'<br><b style=color:{ERR}>与预期相反，请勿使用 IMAGE 结果并联系开发者</b>'}</p>")
         else:
             rows.append(f"<p>周期镜像相位检查：{html.escape(g.get('reason', '不可用'))}</p>")
         for w in info["warnings"] + info["mesh_messages"]:
-            rows.append(f"<p style='color:#b35900'>⚠ {html.escape(w)}</p>")
+            rows.append(f"<p style='color:{WARN}'>⚠ {html.escape(w)}</p>")
         self.summary.setHtml("\n".join(rows))
         self.tabs.setCurrentIndex(0)
 
@@ -490,6 +514,7 @@ class CohpPage(QWidget):
                 it = self.results.item(i, j)
                 if it:
                     it.setToolTip(tip)
+        fit_table_columns(self.results)
 
     def selected_results(self):
         rows = sorted({i.row() for i in self.results.selectedIndexes()})
@@ -530,6 +555,7 @@ class CohpPage(QWidget):
         self.orbtable.setHorizontalHeaderLabels(["轨道 A", "轨道 B", f"I{QLABEL[q]}（自旋求和）"])
         for i, ((na, nb), v) in enumerate(items):
             set_row(self.orbtable, i, [na, nb, fmt(v, 5)], align_right_from=2)
+        fit_table_columns(self.orbtable)
 
     def redraw(self):
         sel = self.selected_results()

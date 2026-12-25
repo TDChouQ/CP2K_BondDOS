@@ -4,16 +4,19 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QItemSelectionModel, Qt
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QFileDialog, QHBoxLayout,
-                               QLabel, QLineEdit, QPushButton, QSlider, QSplitter, QVBoxLayout, QWidget)
+from PySide6.QtCore import QItemSelectionModel, QSize, Qt
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QFileDialog, QFrame,
+                               QHBoxLayout, QLabel, QLineEdit, QPushButton, QSlider, QSplitter, QVBoxLayout, QWidget)
 
 from ..kspace import Structure
 from ..structure import (StructureScene, atom_distance, bond_text, build_scene, compress_indices,
                          cp2k_list, norm_symbol, read_structure_file)
-from .common import combo, dspin, error_box, group, last_dir, make_table, remember_dir, set_row
+from .common import (card, combo, dspin, error_box, fit_table_columns, group, last_dir, make_flat,
+                     make_table, remember_dir, set_role, set_row, side_panel)
+from .icons import icon as ui_icon
 from .loader import DataLoader, LoaderBar
 from .structure_view import StructureView
+from .theme import ACCENT, TEXT_2
 
 
 def _fmt_frac(val: float) -> str:
@@ -49,24 +52,50 @@ class StructurePage(QWidget):
         self.view.selection_changed.connect(self._on_view_selection_changed)
         self.measure_lbl = QLabel("提示：左键拖动旋转 · 右/中键拖动平移 · 滚轮缩放 · 单击选原子 · 双击空白复位 · Esc 清空")
         self.measure_lbl.setWordWrap(True)
-        self.measure_lbl.setStyleSheet("color:#374151; padding: 4px 6px; background:#eef2f6; border-radius:4px;")
+        set_role(self.measure_lbl, "badge")
         self.view.status_message.connect(self.measure_lbl.setText)
 
-        tb1 = QHBoxLayout()
-        for text, preset in (("默认", "default"), ("沿 a", "a"), ("沿 b", "b"), ("沿 c", "c"), ("复位", "default")):
+        seg = QFrame()
+        seg.setObjectName("segmented")
+        seg.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        seg_lay = QHBoxLayout(seg)
+        seg_lay.setContentsMargins(3, 3, 3, 3)
+        seg_lay.setSpacing(2)
+        self._preset_group = QButtonGroup(self)
+        self._preset_group.setExclusive(True)
+        self._preset_btns = {}
+        for text, preset in (("默认", "default"), ("沿 a", "a"), ("沿 b", "b"), ("沿 c", "c")):
             b = QPushButton(text)
+            b.setCheckable(True)
+            b.setChecked(preset == "default")
             b.clicked.connect(lambda _=False, pr=preset: self.view.set_view_preset(pr))
-            tb1.addWidget(b)
+            self._preset_group.addButton(b)
+            self._preset_btns[preset] = b
+            seg_lay.addWidget(b)
+
+        b_reset = make_flat(QPushButton("复位"))
+        b_reset.clicked.connect(lambda _=False: (self._preset_btns["default"].setChecked(True),
+                                                 self.view.set_view_preset("default")))
+
+        tb1 = QHBoxLayout()
+        tb1.setSpacing(8)
+        tb1.addWidget(seg)
+        tb1.addWidget(b_reset)
+        tb1.addSpacing(4)
         tb1.addWidget(QLabel("标签"))
         self.lbl_mode = combo([("元素+编号", "elem_idx"), ("只编号", "idx"), ("不显示", "none")])
+        self.lbl_mode.setMinimumWidth(118)
         self.lbl_mode.currentIndexChanged.connect(lambda: self.view.set_label_mode(self.lbl_mode.currentData()))
         tb1.addWidget(self.lbl_mode)
         b_png = QPushButton("导出图片…")
+        b_png.setIcon(ui_icon("export", TEXT_2, 16))
+        b_png.setIconSize(QSize(16, 16))
         b_png.clicked.connect(self.export_png)
         tb1.addStretch(1)
         tb1.addWidget(b_png)
 
         tb2 = QHBoxLayout()
+        tb2.setSpacing(12)
         self.chk_cell = QCheckBox("晶胞框")
         self.chk_cell.setChecked(True)
         self.chk_cell.toggled.connect(self.view.set_show_cell)
@@ -82,47 +111,54 @@ class StructurePage(QWidget):
         self.chk_metal = QCheckBox("金属–金属键")
         self.chk_metal.setChecked(False)
         self.chk_metal.toggled.connect(lambda _=False: self._rebuild_scene())
-        for w in (self.chk_cell, self.chk_bonds, self.chk_images, self.chk_axes, self.chk_metal):
+        for w in (self.chk_cell, self.chk_bonds, self.chk_images, self.chk_axes):
             tb2.addWidget(w)
-        tb2.addWidget(QLabel("成键阈值"))
         self.bond_scale = dspin(1.15, 0.90, 1.40, 0.05, 2)
-        self.bond_scale.setMinimumWidth(76)
-        self.bond_scale.setMaximumWidth(90)
+        self.bond_scale.setMinimumWidth(78)
+        self.bond_scale.setMaximumWidth(92)
         self.bond_scale.valueChanged.connect(lambda _=0.0: self._rebuild_scene())
-        tb2.addWidget(self.bond_scale)
         tb2.addWidget(QLabel("原子大小"))
         self.size_slider = QSlider(Qt.Orientation.Horizontal)
         self.size_slider.setRange(40, 200)
         self.size_slider.setValue(100)
-        self.size_slider.setMaximumWidth(120)
+        self.size_slider.setMaximumWidth(110)
         self.size_slider.valueChanged.connect(lambda v: self.view.set_atom_scale(v / 100.0))
         tb2.addWidget(self.size_slider)
         tb2.addStretch(1)
 
-        left_pane = QWidget()
-        ll = QVBoxLayout(left_pane)
-        ll.setContentsMargins(6, 4, 4, 6)
+        ll = QVBoxLayout()
+        ll.setSpacing(8)
         ll.addLayout(tb1)
         ll.addLayout(tb2)
         ll.addWidget(self.view, 1)
         ll.addWidget(self.measure_lbl)
+        left_pane = card(layout=ll, margins=(14, 12, 14, 12), spacing=8)
 
         # ---------------- right: data + actions + atom table
         self.info_lbl = QLabel("可在顶部读取 .mokp，或打开 .mokp / .xyz / .inp 结构文件。")
         self.info_lbl.setWordWrap(True)
-        self.info_lbl.setStyleSheet("color:#4b5563;")
+        set_role(self.info_lbl, "hint")
         self.mismatch_lbl = QLabel("")
         self.mismatch_lbl.setWordWrap(True)
-        self.mismatch_lbl.setStyleSheet(
-            "color:#991b1b; background:#fee2e2; border:1px solid #fca5a5; border-radius:4px; padding:4px 6px; font-weight:bold;"
-        )
+        set_role(self.mismatch_lbl, "error")
         self.mismatch_lbl.setVisible(False)
         b_open = QPushButton("打开结构文件（.mokp / .xyz / .inp）…")
+        b_open.setIcon(ui_icon("folder", TEXT_2, 16))
+        b_open.setIconSize(QSize(16, 16))
         b_open.clicked.connect(self.open_structure_file)
         dl = QVBoxLayout()
+        dl.setSpacing(8)
         dl.addWidget(self.info_lbl)
         dl.addWidget(self.mismatch_lbl)
         dl.addWidget(b_open)
+        crit = QHBoxLayout()
+        crit.setSpacing(8)
+        crit.addWidget(QLabel("成键阈值"))
+        crit.addWidget(self.bond_scale)
+        crit.addSpacing(8)
+        crit.addWidget(self.chk_metal)
+        crit.addStretch(1)
+        dl.addLayout(crit)
 
         self.sel_edit = QLineEdit()
         self.sel_edit.setReadOnly(True)
@@ -138,7 +174,7 @@ class StructurePage(QWidget):
         self.b_copy_list.setEnabled(False)
         self.b_copy_list.clicked.connect(lambda: self._copy_text(self.cp2k_list_edit.text(), "CP2K LIST"))
 
-        self.b_clear = QPushButton("清空")
+        self.b_clear = make_flat(QPushButton("清空"))
         self.b_clear.setEnabled(False)
         self.b_clear.clicked.connect(self.view.clear_selection)
 
@@ -154,19 +190,23 @@ class StructurePage(QWidget):
         self.b_add_group.clicked.connect(self.send_to_pdos)
 
         al = QVBoxLayout()
+        al.setSpacing(8)
         h1 = QHBoxLayout()
+        h1.setSpacing(6)
         h1.addWidget(QLabel("已选原子"))
         h1.addWidget(self.sel_edit, 1)
         h1.addWidget(self.b_copy)
         h1.addWidget(self.b_clear)
         al.addLayout(h1)
         h_list = QHBoxLayout()
+        h_list.setSpacing(6)
         h_list.addWidget(QLabel("CP2K LIST"))
         h_list.addWidget(self.cp2k_list_edit, 1)
         h_list.addWidget(self.b_copy_list)
         al.addLayout(h_list)
         al.addWidget(self.b_add_bond)
         h2 = QHBoxLayout()
+        h2.setSpacing(6)
         h2.addWidget(QLabel("组名"))
         h2.addWidget(self.group_name)
         h2.addWidget(self.b_add_group, 1)
@@ -174,32 +214,35 @@ class StructurePage(QWidget):
 
         self.elem_bar = QHBoxLayout()
         self.elem_bar.setContentsMargins(0, 0, 0, 0)
+        self.elem_bar.setSpacing(6)
         self.elem_bar.addStretch(1)
-        self.atom_table = make_table(["编号", "元素", "a", "b", "c"], stretch_last=True)
+        self.atom_table = make_table(["编号", "元素", "a", "b", "c"], stretch_last=False)
         self.atom_table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.atom_table.itemSelectionChanged.connect(self._on_table_selection_changed)
 
         tl = QVBoxLayout()
+        tl.setSpacing(8)
         tl.addLayout(self.elem_bar)
         tl.addWidget(self.atom_table, 1)
 
-        right_pane = QWidget()
-        right_pane.setMinimumWidth(370)
-        rl = QVBoxLayout(right_pane)
-        rl.setContentsMargins(4, 4, 6, 6)
+        right_content = QWidget()
+        rl = QVBoxLayout(right_content)
+        rl.setContentsMargins(0, 0, 4, 0)
+        rl.setSpacing(12)
         rl.addWidget(group("结构数据", dl))
         rl.addWidget(group("选区与一键发送", al))
         rl.addWidget(group("原子列表（编号与文件顺序一致）", tl), 1)
+        right_pane = side_panel(right_content, min_width=360, max_width=400)
 
         split = QSplitter(Qt.Orientation.Horizontal)
         split.addWidget(left_pane)
         split.addWidget(right_pane)
-        split.setStretchFactor(0, 3)
-        split.setStretchFactor(1, 1)
+        split.setStretchFactor(0, 1)
+        split.setStretchFactor(1, 0)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(2)
+        lay.setSpacing(12)
         lay.addWidget(self.loader_bar)
         lay.addWidget(split, 1)
 
@@ -295,12 +338,12 @@ class StructurePage(QWidget):
         n_img = len(self._scene.atoms) - self._scene.n_home
         extra = ""
         if self._scene.n_home > 300:
-            extra = "<br><span style='color:#6b7280'>原子数超过 300，已默认隐藏标签（可在上方手动开启）</span>"
+            extra = f"<br><span style='color:{TEXT_2}'>原子数超过 300，已默认隐藏标签（可在上方手动开启）</span>"
         elif not self._scene.has_cell:
-            extra = "<br><span style='color:#6b7280'>无晶胞信息：按孤立分子显示</span>"
+            extra = f"<br><span style='color:{TEXT_2}'>无晶胞信息：按孤立分子显示</span>"
         gamma_tag = ""
         if self.session.system is not None and getattr(self.session.system, "is_gamma_only", False) and not self._mismatch:
-            gamma_tag = " · <span style='color:#0f766e'>Γ 点模式</span>"
+            gamma_tag = f" · <span style='color:{ACCENT}'>Γ 点模式</span>"
         self.info_lbl.setText(
             f"<b>{self._source_name}</b> · {formula}{gamma_tag}<br>"
             f"原胞 {self._scene.n_home} 原子，镜像 {n_img} 个，成键 {len(self._scene.bonds)} 根{extra}"
@@ -325,6 +368,7 @@ class StructurePage(QWidget):
                 coords = ([_fmt_frac(a.frac[0]), _fmt_frac(a.frac[1]), _fmt_frac(a.frac[2])]
                           if has_cell else ["—", "—", "—"])
                 set_row(self.atom_table, i, [a.index, a.element, *coords], align_right_from=2)
+            fit_table_columns(self.atom_table)
         finally:
             self._syncing = False
 
@@ -339,6 +383,7 @@ class StructurePage(QWidget):
         self.elem_bar.addWidget(QLabel("全选:"))
         for el in elements[:8]:
             b = QPushButton(el)
+            b.setProperty("chip", True)
             b.clicked.connect(lambda _=False, sym=el: self.select_element(sym))
             self.elem_bar.addWidget(b)
         self.elem_bar.addStretch(1)

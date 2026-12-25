@@ -3,11 +3,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Signal
-from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QLineEdit, QProgressBar, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QProgressBar, QPushButton, QVBoxLayout
 
 from ..mokp import find_ks_sets
-from .common import Worker, error_box, last_dir, remember_dir
+from .common import Worker, error_box, last_dir, remember_dir, set_role
 
 
 class DataLoader(QObject):
@@ -107,12 +107,14 @@ class DataLoader(QObject):
         self.busy_changed.emit(False, "")
 
 
-class LoaderBar(QWidget):
-    """Synchronized top bar for picking and loading .mokp (and optional KS folder)."""
+class LoaderBar(QFrame):
+    """Synchronized compact card bar for picking and loading .mokp (and optional KS folder)."""
 
     def __init__(self, loader: DataLoader, auto_detect_ks: bool = False,
                  options_provider=None, parent=None):
         super().__init__(parent)
+        self.setObjectName("card")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.loader = loader
         self.auto_detect_ks = auto_detect_ks
         self.options_provider = options_provider
@@ -137,28 +139,28 @@ class LoaderBar(QWidget):
         self.progress = QProgressBar()
         self.progress.setRange(0, 1000)
         self.progress.setTextVisible(False)
-        self.progress.setMaximumHeight(5)
+        self.progress.setFixedHeight(4)
+        self.progress.setVisible(False)
 
         self.gamma_banner = QLabel("")
-        self.gamma_banner.setStyleSheet(
-            "color:#0f766e; background:#ecfdf5; border:1px solid #99f6e4; border-radius:3px; padding:2px 6px; font-size:9pt;"
-        )
+        set_role(self.gamma_banner, "info")
         self.gamma_banner.setVisible(False)
 
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(6)
+        row.setSpacing(8)
         row.addWidget(QLabel("MO_KP"))
         row.addWidget(self.mokp, 3)
         row.addWidget(b_mokp)
+        row.addSpacing(4)
         row.addWidget(QLabel("KS 文件夹"))
         row.addWidget(self.ksdir, 2)
         row.addWidget(b_ks)
         row.addWidget(self.b_load)
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(6, 6, 6, 2)
-        lay.setSpacing(4)
+        lay.setContentsMargins(14, 10, 14, 10)
+        lay.setSpacing(6)
         lay.addLayout(row)
         lay.addWidget(self.progress)
         lay.addWidget(self.gamma_banner)
@@ -194,6 +196,9 @@ class LoaderBar(QWidget):
 
     def _on_busy_changed(self, busy: bool, _text: str):
         self.b_load.setEnabled(not busy)
+        self.progress.setVisible(bool(busy))
+        if busy:
+            self.progress.setValue(0)
 
     def _on_progressed(self, f: float, _text: str):
         self.progress.setValue(int(max(0.0, min(1.0, f)) * 1000))
