@@ -34,7 +34,9 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .constants import l_name, m_name
+from .i18n import tr
 from .kspace import KSystem, Bond
+from .mokp import MissingData
 from .spectra import broaden, make_grid
 
 QUANTITIES = ("cohp", "coop", "cobi")
@@ -120,9 +122,9 @@ class BondingEngine:
         if not system.has_S:
             qs = [q for q in qs if q == "cohp"]
             if options.basis == "lowdin":
-                raise ValueError("Löwdin 表象需要重叠矩阵 S(k)（MO_KP 需 AO_EXPORT_TYPE OVERLAP_MATRIX）")
+                raise MissingData(tr("Löwdin 表象需要重叠矩阵 S(k)（MO_KP 需 AO_EXPORT_TYPE OVERLAP_MATRIX）"))
         if not qs:
-            raise ValueError("没有可计算的量：COHP 需要 KS 矩阵，COOP/COBI 需要 S(k)")
+            raise MissingData(tr("没有可计算的量：COHP 需要 KS 矩阵，COOP/COBI 需要 S(k)"))
         self.quantities = qs
         ns = system.ns
         sp = (options.spins or "auto").lower()
@@ -138,7 +140,7 @@ class BondingEngine:
         self.gauge = (options.cohp_gauge or "ecov").lower()
         self.gauge_fallback = False
         if self.gauge not in ("raw", "ecov", "eref"):
-            raise ValueError(f"未知的 COHP_GAUGE: {options.cohp_gauge!r}（可选 RAW | ECOV | EREF）")
+            raise ValueError(tr("未知的 COHP_GAUGE: {0!r}（可选 RAW | ECOV | EREF）", options.cohp_gauge))
         if options.basis == "lowdin" or "cohp" not in qs:
             self.gauge = "raw"
         elif self.gauge != "raw" and not system.has_S:
@@ -157,11 +159,11 @@ class BondingEngine:
         st = self.sys.structure
         n = len(st.atoms)
         if not (1 <= a <= n and 1 <= b <= n):
-            raise ValueError(f"原子编号超出 1..{n}: {a} {b}")
+            raise ValueError(tr("原子编号超出 1..{0}: {1} {2}", n, a, b))
         mode = mode.upper()
         if mode == "PAIR":
             if a == b:
-                raise ValueError("PAIR 模式需要两个不同原子")
+                raise ValueError(tr("PAIR 模式需要两个不同原子"))
             R, d = st.nearest(a, b)[0]
             return [Bond(a, b, (0, 0, 0), (0, 0, 0), d, "PAIR", f"{st.label(a)}–{st.label(b)} (all images)")]
         if r_raw is None:
@@ -169,7 +171,7 @@ class BondingEngine:
         else:
             r_raw = tuple(int(x) for x in r_raw)
             if a == b and r_raw == (0, 0, 0):
-                raise ValueError("同一原子 R=(0,0,0) 不是化学键")
+                raise ValueError(tr("同一原子 R=(0,0,0) 不是化学键"))
             sel = [(r_raw, st.distance(a, b, r_raw))]
         out = []
         for R, d in sel:
@@ -237,10 +239,10 @@ class BondingEngine:
             if b.mode == "IMAGE":
                 st, notes = sysm.image_status(b.r_wrap)
                 if not sysm.mesh.full and sysm.nk > 1:
-                    st, notes = "aliased", ["k 点网格不是完整等权网格，无法做周期镜像分解"]
+                    st, notes = "aliased", [tr("k 点网格不是完整等权网格，无法做周期镜像分解")]
                 r.status, r.notes = st, notes
             elif not sysm.mesh.full and sysm.nk > 1:
-                r.notes = ["k 网格经过点群对称性约化：PAIR 结果只有对对称等价的键取平均后才有意义（请用 SYMMETRY F）"]
+                r.notes = [tr("k 网格经过点群对称性约化：PAIR 结果只有对对称等价的键取平均后才有意义（请用 SYMMETRY F）")]
             if i in resolve:
                 r.channels_a = atom_channels(sysm, b.a, self.opt.resolution)
                 r.channels_b = atom_channels(sysm, b.b, self.opt.resolution)
@@ -255,10 +257,10 @@ class BondingEngine:
             for k in range(sysm.nk):
                 for s in self.spins:
                     if cancel and cancel():
-                        raise RuntimeError("已取消")
+                        raise RuntimeError(tr("已取消"))
                     step += 1
                     if progress:
-                        progress(step / total_steps, f"Fourier 变换 H(k)→H(R): k {k + 1}/{sysm.nk}")
+                        progress(step / total_steps, tr("Fourier 变换 H(k)→H(R): k {0}/{1}", k + 1, sysm.nk))
                     pay = self._k_payload(k, s, aos, qs)
                     for i in image_idx:
                         b = results[i].bond
@@ -281,10 +283,10 @@ class BondingEngine:
         for k in range(sysm.nk):
             for s in self.spins:
                 if cancel and cancel():
-                    raise RuntimeError("已取消")
+                    raise RuntimeError(tr("已取消"))
                 step += 1
                 if progress:
-                    progress(step / total_steps, f"计算成键贡献: k {k + 1}/{sysm.nk}")
+                    progress(step / total_steps, tr("计算成键贡献: k {0}/{1}", k + 1, sysm.nk))
                 pay = self._k_payload(k, s, aos, qs)
                 for i, r in enumerate(results):
                     b = r.bond
@@ -319,7 +321,7 @@ class BondingEngine:
                         r.resolved_integrals.setdefault(q, {})[s] = np.einsum(
                             "k,kn,kabn->ab", w, occ, r.resolved[q][s])
                 r.integrals[q] = _spin_dict(tot, sysm.ns)
-        self.log.append(f"成键分析完成：{len(bonds)} 根键，{len(qs)} 种量，用时 {time.time() - t0:.1f} s")
+        self.log.append(tr("成键分析完成：{0} 根键，{1} 种量，用时 {2:.1f} s", len(bonds), len(qs), time.time() - t0))
         return results
 
     # ---- spectra
@@ -385,7 +387,7 @@ def gauge_check(system: KSystem, max_atoms=12):
     """
     st = system.structure
     if not system.has_S or system.nk < 2 or not system.mesh.full:
-        return {"available": False, "reason": "需要多 k 点完整网格和 S(k)"}
+        return {"available": False, "reason": tr("需要多 k 点完整网格和 S(k)")}
     n = len(st.atoms)
     atoms = list(range(1, min(n, max_atoms) + 1))
     plus = minus = 0.0
@@ -403,7 +405,7 @@ def gauge_check(system: KSystem, max_atoms=12):
                 minus += val ** 2 * st.distance(a, b, rm) ** 2
                 used += 1
     if used == 0:
-        return {"available": False, "reason": "k 网格太小（每个方向需 ≥3 个点才能区分 ±R）"}
+        return {"available": False, "reason": tr("k 网格太小（每个方向需 ≥3 个点才能区分 ±R）")}
     ratio = minus / plus if plus > 0 else float("inf")
     return {"available": True, "score_plus": plus, "score_minus": minus, "ratio": ratio,
             "consistent": ratio >= 1.0 - 1e-9, "decisive": abs(np.log(max(ratio, 1e-300))) > np.log(1.5)}
@@ -435,7 +437,7 @@ def resolve_wrap_ambiguity(system: KSystem):
         cands.sort()
         st.g[atom - 1, ax] = base + cands[0][1]
         st.frac_wrap[atom - 1] = st.frac_raw[atom - 1] + st.g[atom - 1]
-        notes.append(f"{st.label(atom)} 的 {'abc'[ax]} 方向回卷由重叠衰减判据确定 (Δ={cands[0][1]})")
+        notes.append(tr("{0} 的 {1} 方向回卷由重叠衰减判据确定 (Δ={2})", st.label(atom), 'abc'[ax], cands[0][1]))
     return notes
 
 

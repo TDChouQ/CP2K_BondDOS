@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from .i18n import tr
 
 HEAD = 400_000               # the header of a CP2K output is far shorter than this
 
@@ -116,7 +117,7 @@ def read_calculation(folder):
         inputs.sort(key=lambda t: not t[0])                       # first the ones that wrote the matrices
         same = [t for t in inputs if t[0] == inputs[0][0]]
         if any(t[2] != same[0][2] for t in same):
-            out["notes"].append(f"文件夹里有 {len(same)} 个设置不同的 .inp，计算参数取自 {same[0][1].name}，请核对")
+            out["notes"].append(tr("文件夹里有 {0} 个设置不同的 .inp，计算参数取自 {1}，请核对", len(same), same[0][1].name))
         out.update(same[0][2])
         out["files"].append(same[0][1].name)
     for p in sorted(folder.glob("*.out")):

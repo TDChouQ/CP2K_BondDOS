@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from .constants import HARTREE_EV
+from .i18n import tr
 
 # basis per element: list of (shell_index, l)
 BASIS = {"C": [(1, 0), (2, 1)], "O": [(1, 0), (2, 0), (3, 1)]}
@@ -264,7 +265,7 @@ def generate_demo(folder, uks=False, metal=False, mesh=(3, 3, 3), gamma_centered
     write_mokp(folder / "cohp_mo-1_0.mokp", model, kpts, eig, coef, occ)
     write_csr(folder, model, kpts)
     (folder / "README_DEMO.txt").write_text(
-        "合成紧束缚模型（非 CP2K 计算结果），仅用于试用软件和自检。\n"
-        f"原子: {' '.join(model.elements)}；k 网格 {mesh}；{'UKS' if uks else 'RKS'}；{'金属/展宽占据' if metal else '绝缘体'}\n"
-        f"模型费米能 {ef * HARTREE_EV:.6f} eV (绝对)\n", encoding="utf-8")
+        tr("合成紧束缚模型（非 CP2K 计算结果），仅用于试用软件和自检。\n"
+        "原子: {0}；k 网格 {1}；{2}；{3}\n"
+        "模型费米能 {4:.6f} eV (绝对)\n", ' '.join(model.elements), mesh, 'UKS' if uks else 'RKS', tr('金属/展宽占据') if metal else tr('绝缘体'), ef * HARTREE_EV), encoding="utf-8")
     return folder, model, kpts, ef

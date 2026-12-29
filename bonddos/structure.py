@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from .constants import BOHR_ANG
+from .i18n import tr
 from .mokp import Atom, read_mokp_structure
 
 DEFAULT_RADIUS = 1.20
@@ -414,7 +415,7 @@ def bond_text(a: int, shift_a: tuple[int, int, int], b: int, shift_b: tuple[int,
          int(shift_b[1]) - int(shift_a[1]),
          int(shift_b[2]) - int(shift_a[2]))
     if a == b and r == (0, 0, 0):
-        raise ValueError("同一原子 R=(0,0,0) 不是化学键")
+        raise ValueError(tr("同一原子 R=(0,0,0) 不是化学键"))
     if structure is not None:
         try:
             nearest = structure.nearest(a, b, all_equivalent=True)
@@ -485,7 +486,7 @@ def _cell_from_abc(abc: list[float], angles_deg: list[float]) -> np.ndarray:
     ca, cb, cg = math.cos(alpha), math.cos(beta), math.cos(gamma)
     sg = math.sin(gamma)
     if abs(sg) < 1e-12:
-        raise ValueError("晶胞 γ 角非法")
+        raise ValueError(tr("晶胞 γ 角非法"))
     va = [a, 0.0, 0.0]
     vb = [b * cg, b * sg, 0.0]
     cx = c * cb
@@ -509,11 +510,11 @@ def read_xyz(path) -> tuple[np.ndarray | None, list[Atom], tuple[bool, bool, boo
     path = Path(path)
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     if len(lines) < 2:
-        raise ValueError(f"{path.name}: XYZ 文件行数不足")
+        raise ValueError(tr("{0}: XYZ 文件行数不足", path.name))
     try:
         natom = int(lines[0].strip().split()[0])
     except Exception as exc:
-        raise ValueError(f"{path.name}: 首行不是原子数") from exc
+        raise ValueError(tr("{0}: 首行不是原子数", path.name)) from exc
     comment = lines[1]
     cell = None
     periodic = (False, False, False)
@@ -543,7 +544,7 @@ def read_xyz(path) -> tuple[np.ndarray | None, list[Atom], tuple[bool, bool, boo
         if len(atoms) == natom:
             break
     if len(atoms) != natom:
-        raise ValueError(f"{path.name}: 期望 {natom} 个原子，实际读取到 {len(atoms)} 个")
+        raise ValueError(tr("{0}: 期望 {1} 个原子，实际读取到 {2} 个", path.name, natom, len(atoms)))
     return cell, atoms, periodic
 
 
@@ -629,7 +630,7 @@ def read_cp2k_inp(path) -> tuple[np.ndarray | None, list[Atom], tuple[bool, bool
         for idx, (el, vec) in enumerate(raw_coords, 1):
             if coord_scaled:
                 if cell is None:
-                    raise ValueError(f"{path.name}: 使用了 SCALED 坐标但未定义 &CELL")
+                    raise ValueError(tr("{0}: 使用了 SCALED 坐标但未定义 &CELL", path.name))
                 pos = vec @ cell
             else:
                 pos = vec * coord_unit
@@ -641,14 +642,14 @@ def read_cp2k_inp(path) -> tuple[np.ndarray | None, list[Atom], tuple[bool, bool
         if not ext.is_absolute():
             ext = path.parent / ext
         if not ext.is_file():
-            raise ValueError(f"{path.name}: &TOPOLOGY 指定的坐标文件不存在: {ext}")
+            raise ValueError(tr("{0}: &TOPOLOGY 指定的坐标文件不存在: {1}", path.name, ext))
         xyz_cell, xyz_atoms, xyz_per = read_xyz(ext)
         if cell is None:
             cell = xyz_cell
             periodic = xyz_per
         return cell, xyz_atoms, periodic
 
-    raise ValueError(f"{path.name}: 未找到 &COORD 或可用的 &TOPOLOGY COORD_FILE_NAME")
+    raise ValueError(tr("{0}: 未找到 &COORD 或可用的 &TOPOLOGY COORD_FILE_NAME", path.name))
 
 
 def read_structure_file(path) -> tuple[np.ndarray | None, list[Atom], tuple[bool, bool, bool]]:
@@ -662,7 +663,7 @@ def read_structure_file(path) -> tuple[np.ndarray | None, list[Atom], tuple[bool
         return read_xyz(p)
     if suf in (".inp", ".restart"):
         return read_cp2k_inp(p)
-    raise ValueError(f"不支持的结构文件格式: {p.suffix}（支持 .mokp / .xyz / .inp / .restart）")
+    raise ValueError(tr("不支持的结构文件格式: {0}（支持 .mokp / .xyz / .inp / .restart）", p.suffix))
 
 
 # ------------------------------------------------------------------ camera

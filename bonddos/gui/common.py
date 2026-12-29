@@ -56,6 +56,7 @@ matplotlib.use("QtAgg")
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
 
+from ..i18n import tr
 from ..plotting import PlotStyle, apply_rc  # noqa: E402
 from .icons import icon as ui_icon  # noqa: E402
 from .theme import BG, BORDER, TEXT_2  # noqa: E402
@@ -209,7 +210,7 @@ def combo(items, current=0):
     c = FitPopupComboBox()
     for it in items:
         if isinstance(it, tuple):
-            c.addItem(it[0], it[1])
+            c.addItem(tr(it[0]), it[1])
         else:
             c.addItem(it, it)
     c.setCurrentIndex(current)
@@ -428,25 +429,25 @@ class PlotPanel(QFrame):
         # ---- controls (kept as public attributes)
         self.font = dspin(11, 6, 30, 1, 1)
         self.lw = dspin(1.6, 0.3, 6, 0.2, 1)
-        self.fill = QCheckBox("填充")
-        self.vertical = QCheckBox("能量竖排")
+        self.fill = QCheckBox(tr("填充"))
+        self.vertical = QCheckBox(tr("能量竖排"))
         self.vertical.setChecked(vertical_default)
-        self.legend = QCheckBox("图例")
+        self.legend = QCheckBox(tr("图例"))
         self.legend.setChecked(True)
-        self.grid = QCheckBox("网格")
+        self.grid = QCheckBox(tr("网格"))
         self.grid.setChecked(True)
-        self.ef_line = QCheckBox("E_F 线")
+        self.ef_line = QCheckBox(tr("E_F 线"))
         self.ef_line.setChecked(True)
         self.ymin = QLineEdit()
-        self.ymin.setPlaceholderText("自动")
+        self.ymin.setPlaceholderText(tr("自动"))
         self.ymax = QLineEdit()
-        self.ymax.setPlaceholderText("自动")
+        self.ymax.setPlaceholderText(tr("自动"))
         self.title = QLineEdit()
-        self.title.setPlaceholderText("图标题（可选）")
+        self.title.setPlaceholderText(tr("图标题（可选）"))
         self.exp_w = dspin(3.5, 1, 20, 0.1, 2, " in")
         self.exp_h = dspin(3.0, 1, 20, 0.1, 2, " in")
         self.exp_dpi = ispin(600, 72, 1200)
-        self.btn_save = QPushButton("保存图片…")
+        self.btn_save = QPushButton(tr("保存图片…"))
         self.btn_save.setObjectName("primary")
         self.btn_save.clicked.connect(self.save_figure)
 
@@ -455,7 +456,7 @@ class PlotPanel(QFrame):
         sl = QVBoxLayout(self._style_popup)
         sl.setContentsMargins(14, 12, 14, 14)
         sl.setSpacing(10)
-        st_title = QLabel("图形样式")
+        st_title = QLabel(tr("图形样式"))
         set_role(st_title, "cardTitle")
         sl.addWidget(st_title)
         rng_row = QHBoxLayout()
@@ -466,10 +467,10 @@ class PlotPanel(QFrame):
         st_form = QFormLayout()
         st_form.setSpacing(8)
         st_form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
-        st_form.addRow("字号", self.font)
-        st_form.addRow("线宽", self.lw)
-        st_form.addRow("纵轴", rng_row)
-        st_form.addRow("标题", self.title)
+        st_form.addRow(tr("字号"), self.font)
+        st_form.addRow(tr("线宽"), self.lw)
+        st_form.addRow(tr("纵轴"), rng_row)
+        st_form.addRow(tr("标题"), self.title)
         sl.addLayout(st_form)
 
         # ---- export popup
@@ -477,14 +478,14 @@ class PlotPanel(QFrame):
         el = QVBoxLayout(self._export_popup)
         el.setContentsMargins(14, 12, 14, 14)
         el.setSpacing(10)
-        ex_title = QLabel("导出图片")
+        ex_title = QLabel(tr("导出图片"))
         set_role(ex_title, "cardTitle")
         el.addWidget(ex_title)
         ex_form = QFormLayout()
         ex_form.setSpacing(8)
         ex_form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
-        ex_form.addRow("宽度", self.exp_w)
-        ex_form.addRow("高度", self.exp_h)
+        ex_form.addRow(tr("宽度"), self.exp_w)
+        ex_form.addRow(tr("高度"), self.exp_h)
         ex_form.addRow("DPI", self.exp_dpi)
         el.addLayout(ex_form)
         el.addWidget(self.btn_save)
@@ -508,14 +509,14 @@ class PlotPanel(QFrame):
             b.clicked.connect(slot)
             return b
 
-        self._btn_home = _icon_btn("home", "复位视图", self.toolbar.home)
-        self._btn_back = _icon_btn("back", "后退", self.toolbar.back)
-        self._btn_fwd = _icon_btn("forward", "前进", self.toolbar.forward)
-        self._btn_pan = _icon_btn("pan", "平移", self._toggle_pan, checkable=True)
-        self._btn_zoom = _icon_btn("zoom", "框选缩放", self._toggle_zoom, checkable=True)
-        self._btn_layout = _icon_btn("layout", "调整边距", self.toolbar.configure_subplots)
-        self._btn_curves = _icon_btn("curves", "曲线与坐标轴", self.toolbar.edit_parameters)
-        self._btn_quick_save = _icon_btn("save", "保存当前视图", self.toolbar.save_figure)
+        self._btn_home = _icon_btn("home", tr("复位视图"), self.toolbar.home)
+        self._btn_back = _icon_btn("back", tr("后退"), self.toolbar.back)
+        self._btn_fwd = _icon_btn("forward", tr("前进"), self.toolbar.forward)
+        self._btn_pan = _icon_btn("pan", tr("平移"), self._toggle_pan, checkable=True)
+        self._btn_zoom = _icon_btn("zoom", tr("框选缩放"), self._toggle_zoom, checkable=True)
+        self._btn_layout = _icon_btn("layout", tr("调整边距"), self.toolbar.configure_subplots)
+        self._btn_curves = _icon_btn("curves", tr("曲线与坐标轴"), self.toolbar.edit_parameters)
+        self._btn_quick_save = _icon_btn("save", tr("保存当前视图"), self.toolbar.save_figure)
         for b in (self._btn_home, self._btn_back, self._btn_fwd, self._btn_pan, self._btn_zoom,
                   self._btn_layout, self._btn_curves, self._btn_quick_save):
             tb.addWidget(b)
@@ -523,11 +524,11 @@ class PlotPanel(QFrame):
         tb.addStretch(1)
         tb.addWidget(self._coords_lbl)
 
-        self.btn_style = QPushButton("图形样式", self)
+        self.btn_style = QPushButton(tr("图形样式"), self)
         self.btn_style.setIcon(ui_icon("style", TEXT_2, 16))
         self.btn_style.setIconSize(QSize(16, 16))
         self.btn_style.clicked.connect(self._toggle_style_popup)
-        self.btn_export = QPushButton("导出图片", self)
+        self.btn_export = QPushButton(tr("导出图片"), self)
         self.btn_export.setIcon(ui_icon("export", TEXT_2, 16))
         self.btn_export.setIconSize(QSize(16, 16))
         self.btn_export.clicked.connect(self._toggle_export_popup)
@@ -659,7 +660,7 @@ class PlotPanel(QFrame):
 
     def save_figure(self):
         self._export_popup.hide()
-        path, _ = QFileDialog.getSaveFileName(self, "保存图片", str(Path(last_dir()) / "figure.png"),
+        path, _ = QFileDialog.getSaveFileName(self, tr("保存图片"), str(Path(last_dir()) / "figure.png"),
                                               "PNG (*.png);;PDF (*.pdf);;SVG (*.svg);;TIFF (*.tif)")
         if not path:
             return
@@ -670,7 +671,7 @@ class PlotPanel(QFrame):
             self.figure.tight_layout()
             self.figure.savefig(path, dpi=self.exp_dpi.value(), bbox_inches="tight")
         except Exception as e:
-            error_box(self, "保存失败", str(e))
+            error_box(self, tr("保存失败"), str(e))
         finally:
             self.figure.set_size_inches(*old)
             self.figure.tight_layout()

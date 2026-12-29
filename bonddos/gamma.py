@@ -9,8 +9,9 @@ from pathlib import Path
 import numpy as np
 
 from .constants import HARTREE_EV
+from .i18n import tr
 from .kspace import CheckResult, KSystem
-from .mokp import Atom, MOKPData, MOKPError, read_csr
+from .mokp import NO_KS, NO_KS_REBUILT, Atom, MOKPData, MOKPError, read_csr
 from .structure import norm_symbol, read_structure_file
 
 # CODATA 2018 Boltzmann constant in Hartree / K
@@ -39,14 +40,14 @@ class GammaFiles:
     def missing_required(self) -> list[str]:
         missing = []
         if self.s_file is None:
-            missing.append("重叠矩阵 S CSR 文件（*S_SPIN_1*.csr，需在 CP2K 中加 &S_CSR_WRITE）")
+            missing.append(tr("重叠矩阵 S CSR 文件（*S_SPIN_1*.csr，需在 CP2K 中加 &S_CSR_WRITE）"))
         if 0 not in self.ks_files:
-            missing.append("Kohn-Sham 矩阵 KS CSR 文件（*KS_SPIN_1*.csr，需加 &KS_CSR_WRITE）")
+            missing.append(tr("Kohn-Sham 矩阵 KS CSR 文件（*KS_SPIN_1*.csr，需加 &KS_CSR_WRITE）"))
         if self.molog_file is None:
-            missing.append("轨道信息文件 *.MOLog（需加 &MO 并开 EIGENVALUES/OCCUPATION_NUMBERS/COEFFICIENTS）")
+            missing.append(tr("轨道信息文件 *.MOLog（需加 &MO 并开 EIGENVALUES/OCCUPATION_NUMBERS/COEFFICIENTS）"))
         if self.struct_file is None:
-            hint = f"（{self.struct_error}）" if self.struct_error else ""
-            missing.append(f"含晶胞的结构文件（.inp / .restart / 含 Lattice 的 .xyz）{hint}")
+            hint = tr("（{0}）", self.struct_error) if self.struct_error else ""
+            missing.append(tr("含晶胞的结构文件（.inp / .restart / 含 Lattice 的 .xyz）{0}", hint))
         return missing
 
 
@@ -136,7 +137,7 @@ def discover_gamma_folder(path) -> GammaFiles:
                 res.struct_file = f
                 res.struct_error = ""
                 break
-            res.struct_error = f"{f.name} 缺少 3×3 晶胞矩阵"
+            res.struct_error = tr("{0} 缺少 3×3 晶胞矩阵", f.name)
         except Exception as exc:
             res.struct_error = f"{f.name}: {exc}"
 
@@ -256,7 +257,7 @@ def parse_molog(path) -> MOLogInfo:
             expect_evals = False
 
     if not ao_rows:
-        raise MOKPError(f"{path.name}: 未解析到 AO 轨道系数行（请确认 &MO 中已设置 COEFFICIENTS T）")
+        raise MOKPError(tr("{0}: 未解析到 AO 轨道系数行（请确认 &MO 中已设置 COEFFICIENTS T）", path.name))
 
     nao = len(ao_rows)
     ao_atom = np.zeros(nao, dtype=int)
@@ -275,7 +276,7 @@ def parse_molog(path) -> MOLogInfo:
 
     for pos, (ao_i, at_i, el, orb) in enumerate(ao_rows):
         if ao_i != pos + 1:
-            raise MOKPError(f"{path.name}: AO 编号不连续（期望 {pos + 1}，实际 {ao_i}）")
+            raise MOKPError(tr("{0}: AO 编号不连续（期望 {1}，实际 {2}）", path.name, pos + 1, ao_i))
         n_princ, l, mv = _parse_orb_lm(orb)
         ao_atom[pos] = at_i
         ao_l[pos] = l
@@ -328,7 +329,7 @@ def _parse_electrons_override(override, nspins: int, multiplicity: int) -> list[
             tot = vals[0]
             unp = max(0, multiplicity - 1)
             return [0.5 * (tot + unp), 0.5 * (tot - unp)]
-        raise ValueError(f"自旋数为 {nspins}，无法解析电子数 {override!r}")
+        raise ValueError(tr("自旋数为 {0}，无法解析电子数 {1!r}", nspins, override))
     if isinstance(override, str):
         parts = [float(x) for x in re.split(r"[\s,;，]+", override.strip()) if x]
         return _parse_electrons_override(parts, nspins, multiplicity)
@@ -449,10 +450,10 @@ def parse_gamma_meta(out_path: Path | None, inp_path: Path | None, atoms: list[A
 
     if electrons_override is not None:
         electrons = _parse_electrons_override(electrons_override, nspins, multiplicity)
-        note = "用户手动指定电子数"
+        note = tr("用户手动指定电子数")
     elif len(electrons_out) == nspins:
         electrons = electrons_out
-        note = f"来自 {out_path.name}" if out_path else "来自 .out"
+        note = tr("来自 {0}", out_path.name) if out_path else tr("来自 .out")
     else:
         # Infer from z_eff_by_kind - charge
         z_map_norm = {norm_symbol(k): v for k, v in z_eff_by_kind.items()}
@@ -468,11 +469,11 @@ def parse_gamma_meta(out_path: Path | None, inp_path: Path | None, atoms: list[A
         if missing_els:
             uniq = ", ".join(dict.fromkeys(missing_els))
             raise ValueError(
-                f"无法确定原子 {uniq} 的价电子数（未找到 CP2K .out，且 .inp 中缺少 POTENTIAL -qZ）："
-                "请补充 .out 文件或手动填写「预期电子数」"
+                tr("无法确定原子 {0} 的价电子数（未找到 CP2K .out，且 .inp 中缺少 POTENTIAL -qZ）："
+                "请补充 .out 文件或手动填写「预期电子数」", uniq)
             )
         electrons = _parse_electrons_override(tot_e, nspins, multiplicity)
-        note = "由 .inp 赝势价电子数与多重度推算"
+        note = tr("由 .inp 赝势价电子数与多重度推算")
 
     return GammaMeta(
         nspins=nspins,
@@ -497,7 +498,7 @@ def solve_generalized_eigh(H: np.ndarray, S: np.ndarray) -> tuple[np.ndarray, np
     warns = []
     if nao > 8000:
         est_gb = 4.0 * 8.0 * nao * nao / (1024 ** 3)
-        warns.append(f"AO 数量较大 (NAO={nao})，单次稠密矩阵对角化约需 {est_gb:.2f} GB 内存")
+        warns.append(tr("AO 数量较大 (NAO={0})，单次稠密矩阵对角化约需 {1:.2f} GB 内存", nao, est_gb))
 
     try:
         L = np.linalg.cholesky(S)
@@ -510,7 +511,7 @@ def solve_generalized_eigh(H: np.ndarray, S: np.ndarray) -> tuple[np.ndarray, np
     except np.linalg.LinAlgError:
         w, V = np.linalg.eigh(S)
         if w.min() <= 0:
-            raise MOKPError(f"重叠矩阵 S 不是正定的（最小本征值 {w.min():.3e}），无法做广义本征值分解")
+            raise MOKPError(tr("重叠矩阵 S 不是正定的（最小本征值 {0:.3e}），无法做广义本征值分解", w.min()))
         sih = (V / np.sqrt(w)) @ V.T
         H_orth = sih @ H @ sih
         H_orth = 0.5 * (H_orth + H_orth.T)
@@ -573,29 +574,29 @@ def load_gamma_system(folder, periodic: str = "XYZ", electrons=None,
     files = discover_gamma_folder(folder)
     missing = files.missing_required()
     if missing:
-        raise MOKPError("Γ 点目录缺少必要文件：\n• " + "\n• ".join(missing))
+        raise MOKPError(tr("Γ 点目录缺少必要文件：\n• ") + "\n• ".join(missing))
 
     if progress:
-        progress(0.05, "读取结构与 AO 映射")
+        progress(0.05, tr("读取结构与 AO 映射"))
 
     cell, raw_atoms, _ = read_structure_file(files.struct_file)
     assert cell is not None
     mo_info = parse_molog(files.molog_file)
     if len(raw_atoms) != mo_info.natom:
         raise MOKPError(
-            f"结构原子数 ({len(raw_atoms)}) 与 {files.molog_file.name} 原子数 ({mo_info.natom}) 不一致"
+            tr("结构原子数 ({0}) 与 {1} 原子数 ({2}) 不一致", len(raw_atoms), files.molog_file.name, mo_info.natom)
         )
     for idx, (at, el_mo) in enumerate(zip(raw_atoms, mo_info.atom_elements), 1):
         if norm_symbol(at.element) != norm_symbol(el_mo):
             raise MOKPError(
-                f"第 {idx} 号原子元素不一致：结构文件为 {at.element}，MOLog 为 {el_mo}"
+                tr("第 {0} 号原子元素不一致：结构文件为 {1}，MOLog 为 {2}", idx, at.element, el_mo)
             )
 
     nspins_detected = 2 if 1 in files.ks_files else 1
     meta = parse_gamma_meta(files.out_file, files.struct_file, raw_atoms, nspins_hint=nspins_detected,
                             electrons_override=electrons, smear_temp_override=smear_temp_k)
     if meta.nspins == 2 and 1 not in files.ks_files:
-        raise MOKPError("体系为自旋极化 (UKS)，但未找到 KS_SPIN_2 的 .csr 文件")
+        raise MOKPError(tr("体系为自旋极化 (UKS)，但未找到 KS_SPIN_2 的 .csr 文件"))
 
     z_map_norm = {norm_symbol(k): v for k, v in meta.z_eff_by_kind.items()}
     atoms = []
@@ -613,7 +614,7 @@ def load_gamma_system(folder, periodic: str = "XYZ", electrons=None,
 
     nao = mo_info.nao
     if progress:
-        progress(0.15, f"读取重叠矩阵 S (NAO={nao})")
+        progress(0.15, tr("读取重叠矩阵 S (NAO={0})", nao))
     S = read_csr(files.s_file, nao, triangle)
 
     H_mats = {}
@@ -623,13 +624,13 @@ def load_gamma_system(folder, periodic: str = "XYZ", electrons=None,
 
     for s in range(meta.nspins):
         if progress:
-            progress(0.25 + 0.25 * s, f"读取 KS 矩阵自旋 {s + 1}/{meta.nspins}")
+            progress(0.25 + 0.25 * s, tr("读取 KS 矩阵自旋 {0}/{1}", s + 1, meta.nspins))
         Hs = read_csr(files.ks_files[s], nao, triangle)
         H_mats[(0, s)] = Hs
         if progress:
-            msg = f"广义本征值求解 HC=SCε (自旋 {s + 1}/{meta.nspins}, NAO={nao})"
+            msg = tr("广义本征值求解 HC=SCε (自旋 {0}/{1}, NAO={2})", s + 1, meta.nspins, nao)
             if nao >= 1500:
-                msg += "，大体系请稍候…"
+                msg += tr("，大体系请稍候…")
             progress(0.35 + 0.25 * s, msg)
         eps, C, warns = solve_generalized_eigh(Hs, S)
         eps_list.append(eps)
@@ -637,7 +638,7 @@ def load_gamma_system(folder, periodic: str = "XYZ", electrons=None,
         solve_warns.extend(w for w in warns if w not in solve_warns)
 
     if progress:
-        progress(0.85, "计算轨道占据与构造体系数据")
+        progress(0.85, tr("计算轨道占据与构造体系数据"))
 
     occ_list, fermi_ha_list = compute_occupations(eps_list, meta.electrons, meta.nspins, meta.smear_temp_k)
 
@@ -683,17 +684,17 @@ def load_gamma_system(folder, periodic: str = "XYZ", electrons=None,
     mokp.warnings.extend(solve_warns)
     if len(files.all_mologs) > 1:
         mokp.warnings.append(
-            f"目录中共检测到 {len(files.all_mologs)} 个 .MOLog 文件，已自动选用最终文件 {files.molog_file.name}"
+            tr("目录中共检测到 {0} 个 .MOLog 文件，已自动选用最终文件 {1}", len(files.all_mologs), files.molog_file.name)
         )
     if not meta.z_eff_by_kind:
-        mokp.warnings.append("未能从 .out/.inp 读取赝势价电子数 Z_eff：电荷数值可能不准，建议附带 CP2K .out 文件")
+        mokp.warnings.append(tr("未能从 .out/.inp 读取赝势价电子数 Z_eff：电荷数值可能不准，建议附带 CP2K .out 文件"))
 
     system = KSystem(mokp, ks_files=None, triangle=triangle, periodic=periodic)
     system.H = H_mats
-    system.h_source = "KS_CSR_WRITE (Γ 点自行对角化)"
+    system.h_source = tr("KS_CSR_WRITE (Γ 点自行对角化)")
     system.warnings = [
         w for w in system.warnings
-        if not w.startswith(("未提供 KS_CSR 文件", "未提供 KS 文件，H(k) 由"))
+        if w not in (tr(NO_KS), tr(NO_KS_REBUILT))
     ]
     system.is_gamma_only = True
     system.gamma_dir = str(files.folder)
@@ -707,7 +708,7 @@ def load_gamma_system(folder, periodic: str = "XYZ", electrons=None,
         "electrons_note": meta.source_note,
     }
     if progress:
-        progress(1.0, "Γ 点数据准备完成")
+        progress(1.0, tr("Γ 点数据准备完成"))
     return system
 
 
@@ -724,16 +725,16 @@ def gamma_extra_checks(system: KSystem) -> list[CheckResult]:
             diff = float(np.max(np.abs(system.d.eig[(0, s)][:n] - np.array(vals[:n]))))
             max_ev_diff = diff if max_ev_diff is None else max(max_ev_diff, diff)
     if max_ev_diff is not None:
-        checks.append(CheckResult("与 MOLog 本征值最大差 (Ha)", max_ev_diff, max_ev_diff < 1e-5,
-                                  "核对自行对角化与 CP2K 输出轨道能量的一致性"))
+        checks.append(CheckResult(tr("与 MOLog 本征值最大差 (Ha)"), max_ev_diff, max_ev_diff < 1e-5,
+                                  tr("核对自行对角化与 CP2K 输出轨道能量的一致性")))
 
     ef_cp2k = ref.get("fermi_out_ha") if ref.get("fermi_out_ha") is not None else ref.get("fermi_molog_ha")
     ef_calc = ref.get("fermi_calc_ha")
     if ef_cp2k is not None:
         if ef_calc is not None:
             df = abs(float(ef_calc) - float(ef_cp2k))
-            checks.append(CheckResult("与 CP2K 费米能差 (Ha)", df, df < 1e-4,
-                                      f"计算 {ef_calc:.6f} vs CP2K {ef_cp2k:.6f} Ha"))
+            checks.append(CheckResult(tr("与 CP2K 费米能差 (Ha)"), df, df < 1e-4,
+                                      tr("计算 {0:.6f} vs CP2K {1:.6f} Ha", ef_calc, ef_cp2k)))
         else:
             last_s = system.ns - 1
             occ_s = system.occ(0, last_s)
@@ -741,6 +742,6 @@ def gamma_extra_checks(system: KSystem) -> list[CheckResult]:
             if occ_idx.size:
                 hoco_ha = float(system.d.eig[(0, last_s)][occ_idx[-1]])
                 df = abs(hoco_ha - float(ef_cp2k))
-                checks.append(CheckResult("HOCO 与 MOLog E(Fermi) 差 (Ha)", df, df < 1e-4,
+                checks.append(CheckResult(tr("HOCO 与 MOLog E(Fermi) 差 (Ha)"), df, df < 1e-4,
                                           f"HOCO {hoco_ha:.6f} vs MOLog {ef_cp2k:.6f} Ha"))
     return checks

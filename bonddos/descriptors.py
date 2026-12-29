@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from .i18n import tr
 from .population import state_weights
 from .spectra import curve_descriptors, stick_descriptors
 from .structure import is_metal, norm_symbol
@@ -79,10 +80,10 @@ def pd_centers(session, metals=None, anion: str = "O",
     """
     sysm = session.system
     if sysm is None:
-        raise ValueError("session 尚未加载体系数据")
+        raise ValueError(tr("session 尚未加载体系数据"))
     emin, emax = float(window[0]), float(window[1])
     if emax <= emin:
-        raise ValueError(f"能量窗口上限 ({emax}) 必须大于下限 ({emin})")
+        raise ValueError(tr("能量窗口上限 ({0}) 必须大于下限 ({1})", emax, emin))
 
     unique_els = list(dict.fromkeys(norm_symbol(a.element) for a in sysm.d.atoms))
     if metals is None:
@@ -96,20 +97,20 @@ def pd_centers(session, metals=None, anion: str = "O",
     res = PDCenterResult(anion=an_sym, metals=metal_list, window=(emin, emax), method=method)
 
     if not sysm.has_S:
-        res.notes.append("缺少重叠矩阵 S(k)，无法计算原始态权重与能带中心")
+        res.notes.append(tr("缺少重叠矩阵 S(k)，无法计算原始态权重与能带中心"))
         return res
 
     spin_names = {0: "up", 1: "down"} if sysm.ns == 2 else {0: "total"}
     an_idx = _ao_indices_for(sysm, an_sym, 1)
     if an_idx.size == 0:
-        res.notes.append(f"体系中未找到 {an_sym} 元素的 p 轨道")
+        res.notes.append(tr("体系中未找到 {0} 元素的 p 轨道", an_sym))
 
     metal_idx = {}
     for m in metal_list:
         idx = _ao_indices_for(sysm, m, 2)
         metal_idx[m] = idx
         if idx.size == 0:
-            res.notes.append(f"体系中未找到 {m} 元素的 d 轨道")
+            res.notes.append(tr("体系中未找到 {0} 元素的 d 轨道", m))
 
     # Collect unbroadened (E - E_ref, weight) sticks once per spin channel.
     e_by_spin: dict[int, np.ndarray] = {}
@@ -145,7 +146,7 @@ def pd_centers(session, metals=None, anion: str = "O",
             w_all = np.concatenate([an_w_by_spin[0], an_w_by_spin[1]])
             res.anion_p_center["total"] = _stick_center(e_all, w_all, emin, emax)
         if res.anion_p_center.get("total") is None:
-            res.notes.append(f"窗口 [{emin}, {emax}] eV 内 {an_sym} p 态权重之和为 0")
+            res.notes.append(tr("窗口 [{0}, {1}] eV 内 {2} p 态权重之和为 0", emin, emax, an_sym))
     else:
         for key in (list(spin_names.values()) + (["total"] if sysm.ns == 2 else [])):
             res.anion_p_center[key] = None
@@ -174,7 +175,7 @@ def pd_centers(session, metals=None, anion: str = "O",
             p_val = res.anion_p_center.get("total")
             res.diff[m]["total"] = (val - p_val) if (val is not None and p_val is not None) else None
         if res.metal_d_centers[m].get("total") is None:
-            res.notes.append(f"窗口 [{emin}, {emax}] eV 内 {m} d 态权重之和为 0")
+            res.notes.append(tr("窗口 [{0}, {1}] eV 内 {2} d 态权重之和为 0", emin, emax, m))
 
     return res
 
@@ -187,12 +188,12 @@ def antibonding_fraction(session, result) -> AntibondingFraction:
     """
     sysm = session.system
     if sysm is None:
-        return AntibondingFraction(None, reason="session 尚未加载体系数据")
+        return AntibondingFraction(None, reason=tr("session 尚未加载体系数据"))
     if result.status in ("aliased", "nonperiodic"):
-        return AntibondingFraction(None, reason="该键因 k 网格混叠或非周期未计算")
+        return AntibondingFraction(None, reason=tr("该键因 k 网格混叠或非周期未计算"))
     cohp_vals = result.values.get("cohp")
     if not cohp_vals:
-        return AntibondingFraction(None, reason="该键结果不包含 COHP 逐态数据")
+        return AntibondingFraction(None, reason=tr("该键结果不包含 COHP 逐态数据"))
 
     spin_names = {0: "up", 1: "down"} if sysm.ns == 2 else {0: "total"}
     per_spin: dict[str, float | None] = {}
@@ -209,7 +210,7 @@ def antibonding_fraction(session, result) -> AntibondingFraction:
         den_tot += den
 
     if den_tot <= 0.0:
-        return AntibondingFraction(None, per_spin=per_spin, reason="占据态的 COHP 绝对贡献之和为 0")
+        return AntibondingFraction(None, per_spin=per_spin, reason=tr("占据态的 COHP 绝对贡献之和为 0"))
     return AntibondingFraction(total=pos_tot / den_tot, per_spin=per_spin)
 
 
@@ -225,19 +226,19 @@ def effective_coordination(values, distances=None) -> EffectiveCoordination:
     if distances is not None:
         dists = np.asarray(list(distances), dtype=float)
         if dists.size != vals.size:
-            raise ValueError("values 与 distances 长度不一致")
+            raise ValueError(tr("values 与 distances 长度不一致"))
     finite = np.isfinite(vals)
     if not np.all(finite):
-        notes.append(f"已忽略 {int(np.sum(~finite))} 个非有限值")
+        notes.append(tr("已忽略 {0} 个非有限值", int(np.sum(~finite))))
         vals = vals[finite]
     if vals.size == 0:
-        return EffectiveCoordination(None, 0, reason="没有有效的键强度数值", notes=notes)
+        return EffectiveCoordination(None, 0, reason=tr("没有有效的键强度数值"), notes=notes)
     s1 = float(np.sum(vals))
     s2 = float(np.sum(vals * vals))
     if s2 <= 0.0:
-        return EffectiveCoordination(None, int(vals.size), reason="键强度平方和为 0，无法计算有效配位数", notes=notes)
+        return EffectiveCoordination(None, int(vals.size), reason=tr("键强度平方和为 0，无法计算有效配位数"), notes=notes)
     if np.any(vals > 0.0) and np.any(vals < 0.0):
-        notes.append("输入值同时包含正负号，直接按 (sum I_i)^2 / sum(I_i^2) 计算可能偏小")
+        notes.append(tr("输入值同时包含正负号，直接按 (sum I_i)^2 / sum(I_i^2) 计算可能偏小"))
     return EffectiveCoordination(value=(s1 * s1) / s2, n_bonds=int(vals.size), notes=notes)
 
 
@@ -253,9 +254,9 @@ def asymmetry_index(vectors, strengths) -> float | None:
     if vecs.size == 0 and w.size == 0:
         return None
     if vecs.ndim != 2 or vecs.shape[1] != 3:
-        raise ValueError("vectors 形状必须为 (n, 3)")
+        raise ValueError(tr("vectors 形状必须为 (n, 3)"))
     if w.ndim != 1 or w.size != vecs.shape[0]:
-        raise ValueError("strengths 必须是一维数组且与 vectors 长度一致")
+        raise ValueError(tr("strengths 必须是一维数组且与 vectors 长度一致"))
     if w.size == 0:
         return None
     norms = np.linalg.norm(vecs, axis=1)

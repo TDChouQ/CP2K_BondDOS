@@ -5,6 +5,8 @@ import math
 from pathlib import Path
 
 from .bonding import QLABEL
+from .i18n import tr
+from .mokp import MissingData
 from .population import PDOSGroup
 
 
@@ -31,7 +33,7 @@ def write_origin(path, columns) -> Path:
     """
     cols = list(columns)
     if not cols:
-        raise ValueError("至少需要一列数据")
+        raise ValueError(tr("至少需要一列数据"))
     long_names = [str(c[0]) for c in cols]
     units = [str(c[1]) for c in cols]
     comments = [str(c[2]) for c in cols]
@@ -57,10 +59,10 @@ def curves_for_origin(session, quantity: str = "cohp", sign: float = -1,
                       results=None, cumulative: bool = False) -> list[tuple[str, str, str, list[float]]]:
     """Build ``(long_name, unit, comment, values)`` columns for COHP/COOP/COBI curves."""
     if session.system is None or session.engine is None:
-        raise ValueError("session 尚未完成成键计算")
+        raise ValueError(tr("session 尚未完成成键计算"))
     q = quantity.lower()
     if q not in session.engine.quantities:
-        raise ValueError(f"当前结果中不包含 {q.upper()}")
+        raise ValueError(tr("当前结果中不包含 {0}", q.upper()))
 
     grid = session.grid()
     res_list = session.results if results is None else list(results)
@@ -93,9 +95,9 @@ def pdos_for_origin(session, groups=None, method: str = "mulliken", include_tdos
     """Build ``(long_name, unit, comment, values)`` columns for PDOS curves."""
     sysm = session.system
     if sysm is None:
-        raise ValueError("session 尚未加载体系数据")
+        raise ValueError(tr("session 尚未加载体系数据"))
     if not sysm.has_S:
-        raise ValueError("需要重叠矩阵 S(k) 才能计算 PDOS")
+        raise MissingData(tr("需要重叠矩阵 S(k) 才能计算 PDOS"))
 
     if groups is None:
         by_el: dict[str, list[int]] = {}

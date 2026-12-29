@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .constants import FWHM_PER_SIGMA
+from .i18n import tr
 
 # NumPy 2.0 renamed trapz -> trapezoid (trapz was removed in 2.4); support both.
 _trapz = getattr(np, "trapezoid", None) or getattr(np, "trapz")
@@ -40,12 +41,12 @@ def _hilbert(y):
 
 def make_grid(emin: float, emax: float, de: float) -> np.ndarray:
     if not (emax > emin):
-        raise ValueError("能量上限必须大于下限")
+        raise ValueError(tr("能量上限必须大于下限"))
     if de <= 0:
-        raise ValueError("能量步长必须为正")
+        raise ValueError(tr("能量步长必须为正"))
     n = int(round((emax - emin) / de)) + 1
     if n > 2_000_000:
-        raise ValueError("能量网格点数过多，请增大步长或缩小能窗")
+        raise ValueError(tr("能量网格点数过多，请增大步长或缩小能窗"))
     return emin + de * np.arange(n)
 
 
@@ -96,7 +97,7 @@ def broaden(energies, weights, grid, fwhm, shape="gaussian", mixing=0.5, cumulat
     if fwhm <= 0:
         # stick spectrum histogram on the grid (bin = grid spacing), area preserving
         if grid.size < 2:
-            raise ValueError("网格点过少")
+            raise ValueError(tr("网格点过少"))
         de = grid[1] - grid[0]
         idx = np.rint((energies - grid[0]) / de).astype(int)
         ok = (idx >= 0) & (idx < grid.size)

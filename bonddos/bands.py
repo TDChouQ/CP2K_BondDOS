@@ -30,6 +30,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .i18n import tr
 from .minimal import MinimalBasisError, iao
 
 BASES = ("ao", "lowdin", "minimal")
@@ -67,12 +68,12 @@ def make_path(cell, segments, spacing=0.03, note=""):
     pts, xs, ticks, x0 = [], [], [], 0.0
     for seg in segments:
         if len(seg) < 2:
-            raise ValueError("路径的每一段至少要有两个点")
+            raise ValueError(tr("路径的每一段至少要有两个点"))
         for i, ((la, a), (lb, b)) in enumerate(zip(seg[:-1], seg[1:])):
             a, b = np.asarray(a, float), np.asarray(b, float)
             length = float(np.linalg.norm((b - a) @ B))
             if length < 1e-9:
-                raise ValueError(f"路径上相邻两点相同：{la}、{lb}")
+                raise ValueError(tr("路径上相邻两点相同：{0}、{1}", la, lb))
             n = max(int(np.ceil(length / spacing)), 4)
             t = np.linspace(0.0, 1.0, n + 1)
             if i == 0:
@@ -102,15 +103,15 @@ def parse_path(text):
             if not tok:
                 continue
             if len(tok) != 4:
-                raise ValueError(f"路径上的点要写成“名称 k1 k2 k3”：{item.strip()!r}")
+                raise ValueError(tr("路径上的点要写成“名称 k1 k2 k3”：{0!r}", item.strip()))
             try:
                 seg.append((tok[0], tuple(num(t) for t in tok[1:])))
             except (ValueError, ZeroDivisionError):
-                raise ValueError(f"路径上的坐标不是数字：{item.strip()!r}") from None
+                raise ValueError(tr("路径上的坐标不是数字：{0!r}", item.strip())) from None
         if seg:
             segments.append(seg)
     if not segments:
-        raise ValueError("路径是空的")
+        raise ValueError(tr("路径是空的"))
     return segments
 
 
@@ -119,7 +120,7 @@ def auto_segments(structure, symprec=1e-3):
     try:
         import seekpath
     except ImportError as exc:
-        raise ValueError("自动选路径需要 seekpath（pip install seekpath，或用 --kpath 手动写路径）") from exc
+        raise ValueError(tr("自动选路径需要 seekpath（pip install seekpath，或用 --kpath 手动写路径）")) from exc
     els = sorted({a.element for a in structure.atoms})
     cell = (structure.cell, structure.frac_raw, [els.index(a.element) + 1 for a in structure.atoms])
     with warnings.catch_warnings(record=True) as caught:
@@ -135,10 +136,10 @@ def auto_segments(structure, symprec=1e-3):
         else:
             segs.append([(a, tuple(pc[a])), (b, tuple(pc[b]))])
     if not segs:
-        raise ValueError("没有找到位于周期方向内的标准路径，请手动写路径")
-    note = f"路径按 {res['spacegroup_international']}（{res['bravais_lattice_extended']}）的标准路径选取"
+        raise ValueError(tr("没有找到位于周期方向内的标准路径，请手动写路径"))
+    note = tr("路径按 {0}（{1}）的标准路径选取", res['spacegroup_international'], res['bravais_lattice_extended'])
     if any("supercell" in type(w.message).__name__.lower() for w in caught):
-        note += "；计算用的不是原胞，能带是折叠后的"
+        note += tr("；计算用的不是原胞，能带是折叠后的")
     return segs, note
 
 
@@ -153,7 +154,7 @@ class Interpolator:
 
     def __init__(self, system, matrices, atom_of):
         if system.nk > 1 and not system.mesh.full:
-            raise ValueError("能带插值需要完整的规则 k 网格（SYMMETRY F）")
+            raise ValueError(tr("能带插值需要完整的规则 k 网格（SYMMETRY F）"))
         self.sys, self.matrices = system, matrices
         self._at = np.asarray(atom_of, int)
         self._images()
@@ -161,7 +162,7 @@ class Interpolator:
     @classmethod
     def full(cls, system):
         if not system.has_H or not system.has_S:
-            raise ValueError("能带插值需要 H(k) 和 S(k)：请输出 KS_CSR 矩阵，并给 MO_KP 设置 AO_EXPORT_TYPE OVERLAP_MATRIX")
+            raise ValueError(tr("能带插值需要 H(k) 和 S(k)：请输出 KS_CSR 矩阵，并给 MO_KP 设置 AO_EXPORT_TYPE OVERLAP_MATRIX"))
         return cls(system, lambda k, s: (system.H_ev(k, s), system.S(k)), np.asarray(system.d.ao_atom) - 1)
 
     @classmethod
@@ -230,7 +231,7 @@ class Interpolator:
         S = 0.5 * (S + S.conj().T)
         w, U = np.linalg.eigh(S)
         if w[0] <= 1e-9:
-            raise CoarseMesh("k 网格太疏，基函数的重叠矩阵插值后不再正定，画不了能带：请加密 k 网格")
+            raise CoarseMesh(tr("k 网格太疏，基函数的重叠矩阵插值后不再正定，画不了能带：请加密 k 网格"))
         X = U / np.sqrt(w)
         e, y = np.linalg.eigh(X.conj().T @ (0.5 * (H + H.conj().T)) @ X)
         return e, X @ y, S
@@ -258,6 +259,7 @@ class Bands:
     n_occupied: list = field(default_factory=list)         # per spin; None for a metal
     error: float | None = None                             # estimated error of the occupied bands between mesh points, eV
     notes: list = field(default_factory=list)
+    warnings: list = field(default_factory=list)           # the notes that limit how far the bands can be trusted
 
     @property
     def spins(self):
@@ -286,7 +288,7 @@ def parse_groups(texts, system):
                     or m_name(int(d.ao_l[mu]), int(d.ao_m[mu])).lower() in names]
             if not keep:
                 known = sorted({m_name(int(d.ao_l[mu]), int(d.ao_m[mu])) for mu in idx})
-                raise ValueError(f"{sel.strip()} 没有 {orb} 轨道（可选 s/p/d/f 或 {', '.join(known)}）")
+                raise ValueError(tr("{0} 没有 {1} 轨道（可选 s/p/d/f 或 {2}）", sel.strip(), orb, ', '.join(known)))
             idx = np.array(keep)
         out.append(BandGroup(text.strip(), np.asarray(idx, int)))
     return out
@@ -323,11 +325,11 @@ class _BandCOHP:
     def __init__(self, system, basis, bonds):
         self.sys, self.bonds = system, bonds
         if not bonds:
-            raise ValueError("没有符合条件的键")
+            raise ValueError(tr("没有符合条件的键"))
         for b in bonds:
             status, notes = system.image_status(b.r_wrap)
             if status in ("aliased", "nonperiodic"):
-                raise ValueError(f"{b.label}：" + "；".join(notes))
+                raise ValueError(tr("{0}：", b.label) + tr("；").join(notes))
         self.aos = {i: system.atom_aos(i) for b in bonds for i in (b.a, b.b)}
         self.blocks = {}
         for s in range(system.ns):
@@ -411,33 +413,33 @@ def compute_bands(session, path, basis="minimal", groups=None, bonds=None, metho
     basis: ao | lowdin | minimal, for the weights and the COHP.  method: auto | full | minimal, see the module text.
     """
     if basis not in BASES:
-        raise ValueError(f"未知的表象: {basis!r}（可选 {'、'.join(BASES)}）")
+        raise ValueError(tr("未知的表象: {0!r}（可选 {1}）", basis, tr('、').join(BASES)))
     full, eref = session.system, session.update_reference()
     nocc = occupied_bands(full)
-    notes = [path.note] if path.note else []
+    notes, warnings = [path.note] if path.note else [], []
 
     def part(a, b, text):
         return (lambda f: progress(a + (b - a) * f, text)) if progress else None
     found = {}
     if method in ("auto", "full"):
         try:
-            found["full"] = _solve_path(Interpolator.full(full), path, eref, nocc, part(0.0, 0.5, "能带插值"))
+            found["full"] = _solve_path(Interpolator.full(full), path, eref, nocc, part(0.0, 0.5, tr("能带插值")))
         except CoarseMesh:
             if method == "full":
                 raise
     if method == "minimal" or "full" not in found or found["full"][1] > ERROR_WARN:
         try:
             found["minimal"] = _solve_path(Interpolator.minimal(session.minimal_system()), path, eref, nocc,
-                                           part(0.5, 0.8, "能带插值（最小基组）"))
+                                           part(0.5, 0.8, tr("能带插值（最小基组）")))
         except (CoarseMesh, MinimalBasisError) as exc:
             if not found:
-                raise CoarseMesh(f"k 网格 {'×'.join(map(str, full.mesh.mesh))} 太疏，画不了能带，请加密 k 网格（{exc}）") from exc
+                raise CoarseMesh(tr("k 网格 {0} 太疏，画不了能带，请加密 k 网格（{1}）", '×'.join(map(str, full.mesh.mesh)), exc)) from exc
     if method == "auto":
         method = min(found, key=lambda m: np.nan_to_num(found[m][1], posinf=np.inf))
     sol, err = found[method]
     if method == "minimal":
         if basis != "minimal":
-            notes.append(f"k 网格偏疏，不能在原基组里插值，成分和 COHP 由 {basis.upper()} 改用最小基组")
+            warnings.append(tr("k 网格偏疏，不能在原基组里插值，成分和 COHP 由 {0} 改用最小基组", basis.upper()))
         basis = "minimal"
     system = session.minimal_system() if basis == "minimal" else full
     grp = default_groups(system, eref) if groups is None else parse_groups(groups, system)
@@ -449,7 +451,7 @@ def compute_bands(session, path, basis="minimal", groups=None, bonds=None, metho
     X = {name: np.zeros((ns, nq, nb)) for name in cohp}
     for i, q in enumerate(path.points):
         if progress:
-            progress(0.8 + 0.2 * i / nq, "能带的成分和 COHP")
+            progress(0.8 + 0.2 * i / nq, tr("能带的成分和 COHP"))
         for s in range(ns):
             e, C, S = sol[i][s]
             E[s, i] = e - eref
@@ -467,19 +469,19 @@ def compute_bands(session, path, basis="minimal", groups=None, bonds=None, metho
             for name, fn in cohp.items():
                 X[name][s, i] = fn(q, s, c)
     if err > ERROR_WARN:
-        size = f"约 {err:.2f} eV" if np.isfinite(err) else "很大"
-        notes.append(f"k 网格 {'×'.join(map(str, full.mesh.mesh))} 对能带插值偏疏：网格点之间占据能带的误差估计{size}，请加密 k 网格")
+        size = tr("约 {0:.2f} eV", err) if np.isfinite(err) else tr("很大")
+        warnings.append(tr("k 网格 {0} 对能带插值偏疏：网格点之间占据能带的误差估计{1}，请加密 k 网格", '×'.join(map(str, full.mesh.mesh)), size))
     for ax in range(3):
         if full.structure.periodic[ax] and full.mesh.mesh[ax] == 1 and np.ptp(path.points[:, ax]) > 1e-6:
-            notes.append(f"{'abc'[ax]} 方向只有 1 个 k 点：沿这个方向的色散只来自最近的周期镜像，不可靠")
+            warnings.append(tr("{0} 方向只有 1 个 k 点：沿这个方向的色散只来自最近的周期镜像，不可靠", 'abc'[ax]))
     if method == "minimal":
-        notes.append("能带由最小基组插值得到：只有价轨道，占据能带可用，空带不可靠，图和表里不给出")
+        notes.append(tr("能带由最小基组插值得到：只有价轨道，占据能带可用，空带不可靠，图和表里不给出"))
     elif basis == "minimal":
-        notes.append("成分和 COHP 用最小基组：它只有价轨道，较高的空带的成分加起来小于 1")
+        notes.append(tr("成分和 COHP 用最小基组：它只有价轨道，较高的空带的成分加起来小于 1"))
     if basis == "ao" and cohp:
-        notes.append("COHP 用 ECOV 规范，和成键分析的默认设置相同")
+        notes.append(tr("COHP 用 ECOV 规范，和成键分析的默认设置相同"))
     return Bands(path, basis, method, E, eref, session.eref_note, W, X, {n: len(b) for n, b in (bonds or {}).items()},
-                 nocc, err if np.isfinite(err) else None, notes)
+                 nocc, err if np.isfinite(err) else None, warnings + notes, warnings)
 
 
 def select_bonds(session, spec):
@@ -487,14 +489,14 @@ def select_bonds(session, spec):
     from .kspace import Bond
     m = re.fullmatch(r"\s*([A-Za-z]{1,2})\s*[-–]\s*([A-Za-z]{1,2})\s+([\d.]+)(?:\s*[-–\s]\s*([\d.]+))?\s*", spec)
     if not m:
-        raise ValueError(f"键要写成“Co-O 1.8 2.1”（元素、最短和最长距离）：{spec!r}")
+        raise ValueError(tr("键要写成“Co-O 1.8 2.1”（元素、最短和最长距离）：{0!r}", spec))
     lo, hi = (0.5, float(m[3])) if m[4] is None else (float(m[3]), float(m[4]))
     st = session.system.structure
     out = [Bond(a, b, tuple(R), st.wrap_translation(a, b, R), d, "IMAGE",
                 f"{st.label(a)}–{st.label(b)} [{R[0]} {R[1]} {R[2]}]")
            for a, b, R, d in st.neighbor_search(lo, hi, [m[1].capitalize()], [m[2].capitalize()])]
     if not out:
-        raise ValueError(f"{lo}–{hi} Å 内没有 {m[1]}–{m[2]} 键")
+        raise ValueError(tr("{0}–{1} Å 内没有 {2}–{3} 键", lo, hi, m[1], m[2]))
     return out
 
 
@@ -526,7 +528,7 @@ def reference_on_path(bands, ref):
     """(x, energies relative to the zero) of the points of ``read_bs`` that lie on the path."""
     pts, e = ref
     if len(e) != len(bands.energies):
-        raise ValueError(f"能带文件有 {len(e)} 个自旋通道，算例有 {len(bands.energies)} 个")
+        raise ValueError(tr("能带文件有 {0} 个自旋通道，算例有 {1} 个", len(e), len(bands.energies)))
     P, x, breaks = bands.path.points, bands.path.x, set(bands.path.breaks)
     xs, use = [], []
     for i in range(1, len(P)):
@@ -539,7 +541,7 @@ def reference_on_path(bands, ref):
             xs.append(x[i - 1] + t[j] * (x[i] - x[i - 1]))
             use.append(j)
     if not xs:
-        raise ValueError("能带文件里的 k 点都不在当前路径上，请把路径改成和 CP2K 输入里的一样")
+        raise ValueError(tr("能带文件里的 k 点都不在当前路径上，请把路径改成和 CP2K 输入里的一样"))
     return np.array(xs), e[:, use] - bands.eref
 
 
@@ -588,9 +590,9 @@ def draw_bands(fig, bands, style=None, color_by="weights", names=None, reference
     from matplotlib.collections import LineCollection
     from matplotlib.colors import Normalize
     from matplotlib.lines import Line2D
-    from .plotting import INK, MUTED, PlotStyle, _style_axes, color
+    from .plotting import INK, MUTED, PlotStyle, _style_axes, clear, color
     st = style or PlotStyle()
-    fig.clear()
+    clear(fig)
     ns = len(bands.energies)
     axes = fig.subplots(1, ns, sharey=True, squeeze=False)[0]
     lo = -10.0 if st.xmin is None else st.xmin
@@ -682,5 +684,5 @@ def read_bs(path):
             cur.append(float(line.split()[1]))
     close()
     if not sets:
-        raise ValueError(f"{Path(path).name} 不是 CP2K 的能带文件")
+        raise ValueError(tr("{0} 不是 CP2K 的能带文件", Path(path).name))
     return sets

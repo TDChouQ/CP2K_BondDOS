@@ -6,6 +6,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QProgressBar, QPushButton, QVBoxLayout
 
+from ..i18n import tr
 from ..mokp import find_ks_sets
 from .common import Worker, error_box, last_dir, remember_dir, set_role
 
@@ -53,13 +54,13 @@ class DataLoader(QObject):
         m = str(mokp).strip()
         k = str(ks_dir).strip()
         if not m or not Path(m).is_file():
-            error_box(parent, "缺少文件", "请选择有效的 MO_KP (.mokp) 文件")
+            error_box(parent, tr("缺少文件"), tr("请选择有效的 MO_KP (.mokp) 文件"))
             return False
         if before_load is not None:
             try:
                 before_load()
             except Exception as e:
-                error_box(parent, "设置有误", str(e))
+                error_box(parent, tr("设置有误"), str(e))
                 return False
 
         self.set_paths(m, k)
@@ -75,8 +76,8 @@ class DataLoader(QObject):
         self.worker.done.connect(self._on_done)
         self.worker.failed.connect(lambda msg, tb: self._on_failed(msg, tb, parent))
         self.worker.finished.connect(self._on_finished)
-        self.busy_changed.emit(True, "正在读取 MO_KP / KS 文件…")
-        self.status("正在读取 MO_KP 文件…")
+        self.busy_changed.emit(True, tr("正在读取 MO_KP / KS 文件…"))
+        self.status(tr("正在读取 MO_KP 文件…"))
         self.worker.start()
         return True
 
@@ -90,18 +91,18 @@ class DataLoader(QObject):
         self.loaded.emit()
 
     def _on_done(self, _):
-        self.progressed.emit(1.0, "数据已读取")
-        self.status("数据已读取")
-        self.log(f"[读取] 已读取 {self.mokp_path}" + (f"（KS: {self.ks_dir}）" if self.ks_dir else "（未指定 KS 文件夹）"))
+        self.progressed.emit(1.0, tr("数据已读取"))
+        self.status(tr("数据已读取"))
+        self.log(tr("[读取] 已读取 {0}", self.mokp_path) + (tr("（KS: {0}）", self.ks_dir) if self.ks_dir else tr("（未指定 KS 文件夹）")))
         self.gamma_mode_changed.emit("")
         self.loaded.emit()
 
     def _on_failed(self, msg: str, tb: str, parent):
-        self.progressed.emit(0.0, "出错")
-        self.status("读取失败")
-        self.log(f"[读取] 错误: {msg}\n{tb}")
+        self.progressed.emit(0.0, tr("出错"))
+        self.status(tr("读取失败"))
+        self.log(tr("[读取] 错误: {0}\n{1}", msg, tb))
         self.failed.emit(msg, tb)
-        error_box(parent, "读取失败", msg, tb)
+        error_box(parent, tr("读取失败"), msg, tb)
 
     def _on_finished(self):
         self.busy_changed.emit(False, "")
@@ -121,18 +122,18 @@ class LoaderBar(QFrame):
         self._syncing = False
 
         self.mokp = QLineEdit()
-        self.mokp.setPlaceholderText("选择 cohp_mo-1_0.mokp")
+        self.mokp.setPlaceholderText(tr("选择 cohp_mo-1_0.mokp"))
         self.mokp.editingFinished.connect(self._push_paths)
-        b_mokp = QPushButton("浏览…")
+        b_mokp = QPushButton(tr("浏览…"))
         b_mokp.clicked.connect(self.pick_mokp)
 
         self.ksdir = QLineEdit()
-        self.ksdir.setPlaceholderText("KS 文件夹（可选：只做 PDOS / 电荷 / 结构可留空）")
+        self.ksdir.setPlaceholderText(tr("KS 文件夹（可选：只做 PDOS / 电荷 / 结构可留空）"))
         self.ksdir.editingFinished.connect(self._push_paths)
-        b_ks = QPushButton("浏览…")
+        b_ks = QPushButton(tr("浏览…"))
         b_ks.clicked.connect(self.pick_ksdir)
 
-        self.b_load = QPushButton("读取并检查" if auto_detect_ks else "读取")
+        self.b_load = QPushButton(tr("读取并检查") if auto_detect_ks else tr("读取"))
         self.b_load.setObjectName("primary")
         self.b_load.clicked.connect(self.trigger_load)
 
@@ -153,7 +154,7 @@ class LoaderBar(QFrame):
         row.addWidget(self.mokp, 3)
         row.addWidget(b_mokp)
         row.addSpacing(4)
-        row.addWidget(QLabel("KS 文件夹"))
+        row.addWidget(QLabel(tr("KS 文件夹")))
         row.addWidget(self.ksdir, 2)
         row.addWidget(b_ks)
         row.addWidget(self.b_load)
@@ -174,7 +175,7 @@ class LoaderBar(QFrame):
     def _on_gamma_mode_changed(self, folder: str):
         if folder:
             name = Path(folder).name or folder
-            self.gamma_banner.setText(f"当前为 Γ 点模式数据（来自 {name} 文件夹）；在此读取 .mokp 可切回原 k 点流程")
+            self.gamma_banner.setText(tr("当前为 Γ 点模式数据（来自 {0} 文件夹）；在此读取 .mokp 可切回原 k 点流程", name))
             self.gamma_banner.setVisible(True)
         else:
             self.gamma_banner.setVisible(False)
@@ -204,7 +205,7 @@ class LoaderBar(QFrame):
         self.progress.setValue(int(max(0.0, min(1.0, f)) * 1000))
 
     def pick_mokp(self):
-        p, _ = QFileDialog.getOpenFileName(self, "选择 MO_KP 文件", last_dir(), "MO_KP (*.mokp);;所有文件 (*)")
+        p, _ = QFileDialog.getOpenFileName(self, tr("选择 MO_KP 文件"), last_dir(), tr("MO_KP (*.mokp);;所有文件 (*)"))
         if not p:
             return
         remember_dir(p)
@@ -216,7 +217,7 @@ class LoaderBar(QFrame):
         self.loader.set_paths(p, ks)
 
     def pick_ksdir(self):
-        d = QFileDialog.getExistingDirectory(self, "选择 KS CSR 文件夹", last_dir())
+        d = QFileDialog.getExistingDirectory(self, tr("选择 KS CSR 文件夹"), last_dir())
         if not d:
             return
         remember_dir(d)

@@ -11,9 +11,10 @@ import numpy as np
 
 from .bonding import QLABEL
 from .cp2k_input import read_calculation
+from .i18n import N_, language, tr
 
 SPLIT = 0.05                 # Å; bonds of one element pair further apart than this belong to different shells
-GAUGE_ZH = {"ecov": "共价键能规范（ECOV）", "eref": "以能量零点为参考的规范（EREF）", "raw": "原始 COHP（RAW）"}
+GAUGE_ZH = {"ecov": N_("共价键能规范（ECOV）"), "eref": N_("以能量零点为参考的规范（EREF）"), "raw": N_("原始 COHP（RAW）")}
 REFS = {
     "COHP": "R. Dronskowski, P. E. Blöchl, J. Phys. Chem. 97, 8617 (1993)",
     "COOP": "T. Hughbanks, R. Hoffmann, J. Am. Chem. Soc. 105, 3528 (1983)",
@@ -52,21 +53,21 @@ def bond_groups(session):
 
 
 def _describe(g):
-    parts = [f"{g['pair']}（{g['length']:.2f} Å，{g['n']} 根）"]
+    parts = [tr("{0}（{1:.2f} Å，{2} 根）", g['pair'], g['length'], g['n'])]
     if g["minus_icohp"] is not None:
         parts.append(f"−ICOHP {g['minus_icohp']:.2f} eV")
     if g["icobi"] is not None:
         parts.append(f"ICOBI {g['icobi']:.2f}")
-    return " ".join(parts[:1]) + "：" + "，".join(parts[1:]) if len(parts) > 1 else parts[0]
+    return " ".join(parts[:1]) + tr("：") + tr("，").join(parts[1:]) if len(parts) > 1 else parts[0]
 
 
 def _basis_zh(session):
     s = session.settings
     if s.basis == "minimal":
-        return "最小基组（IAO 投影）"
+        return tr("最小基组（IAO 投影）")
     if s.basis == "lowdin":
-        return "Löwdin 正交基"
-    return "CP2K 原子轨道基组，" + GAUGE_ZH[session.engine.gauge if session.engine else s.cohp_gauge]
+        return tr("Löwdin 正交基")
+    return tr("CP2K 原子轨道基组，") + tr(GAUGE_ZH[session.engine.gauge if session.engine else s.cohp_gauge])
 
 
 def _formula(info):
@@ -76,53 +77,57 @@ def _formula(info):
 def summary_text(session, max_groups: int = 6) -> str:
     """A few plain sentences about the computed bonds."""
     if session.system is None:
-        raise ValueError("还没有加载数据")
+        raise ValueError(tr("还没有加载数据"))
     sysm, info = session.system, session.summary()
     formula = _formula(info)
-    kind = "Γ 点计算" if info["is_gamma_only"] else f"k 网格 {info['mesh']}"
-    out = [f"体系 {formula}（{kind}，{'自旋极化' if sysm.ns == 2 else '不考虑自旋极化'}）。成键分析用{_basis_zh(session)}。"]
+    kind = tr("Γ 点计算") if info["is_gamma_only"] else tr("k 网格 {0}", info['mesh'])
+    out = [tr("体系 {0}（{1}，{2}）。成键分析用{3}。", formula, kind, tr('自旋极化') if sysm.ns == 2 else tr('不考虑自旋极化'), _basis_zh(session))]
     failed = [c for c in sysm.checks if not c.ok]
     if failed:
-        out.append("数据检查没有全部通过（" + "、".join(c.name for c in failed) + "），下面的数值先不要用，请先排查。")
+        out.append(tr("数据检查没有全部通过（") + tr("、").join(c.name for c in failed) + tr("），下面的数值先不要用，请先排查。"))
     groups = bond_groups(session)
     if not groups:
-        out.append("还没有可以统计的键。")
+        out.append(tr("还没有可以统计的键。"))
         return "\n".join(out)
     shown = groups[:max_groups]
-    out.append("按键的强弱从大到小：" + "；".join(_describe(g) for g in shown) + "。"
-               + (f"另有 {len(groups) - len(shown)} 组较弱的键没有列出。" if len(groups) > len(shown) else ""))
+    out.append(tr("按键的强弱从大到小：") + tr("；").join(_describe(g) for g in shown) + tr("。")
+               + (tr("另有 {0} 组较弱的键没有列出。", len(groups) - len(shown)) if len(groups) > len(shown) else ""))
     with_c = [g for g in groups if g["minus_icohp"] is not None]
     if len(with_c) > 1 and with_c[0]["pair"] != with_c[-1]["pair"] and with_c[-1]["minus_icohp"] > 0:
         a, b = with_c[0], with_c[-1]
-        out.append(f"按 −ICOHP 看，{a['pair']} 最强，{b['pair']} 最弱。")
+        out.append(tr("按 −ICOHP 看，{0} 最强，{1} 最弱。", a['pair'], b['pair']))
     spread = [g for g in shown if g["minus_icohp"] is not None and g["n"] > 1
               and g["minus_icohp_max"] - g["minus_icohp_min"] > max(0.05, 0.1 * abs(g["minus_icohp"]))]
     if spread:
-        out.append("同一组里的键并不一样强：" + "；".join(
-            f"{g['pair']}（{g['length']:.2f} Å）的 −ICOHP 从 {g['minus_icohp_min']:.2f} 到 {g['minus_icohp_max']:.2f} eV"
-            for g in spread) + "。")
+        out.append(tr("同一组里的键并不一样强：") + tr("；").join(
+            tr("{0}（{1:.2f} Å）的 −ICOHP 从 {2:.2f} 到 {3:.2f} eV", g['pair'], g['length'], g['minus_icohp_min'], g['minus_icohp_max'])
+            for g in spread) + tr("。"))
     anti = [g for g in shown if g["minus_icohp"] is not None and g["minus_icohp"] < -0.05]
     if anti:
-        out.append("−ICOHP 为负，总体上是反键：" + "、".join(f"{g['pair']}（{g['length']:.2f} Å）" for g in anti) + "。")
+        out.append(tr("−ICOHP 为负，总体上是反键：") + tr("、").join(tr("{0}（{1:.2f} Å）", g['pair'], g['length']) for g in anti) + tr("。"))
     odd = [g for g in shown if None not in (g["icobi"], g["minus_icohp"]) and abs(g["icobi"]) < 0.05
            and abs(g["minus_icohp"]) > 0.5]
     if odd:
-        out.append("ICOBI 接近 0 而 −ICOHP 较大，两者不一致，解释时要谨慎：" +
-                   "、".join(f"{g['pair']}（{g['length']:.2f} Å）" for g in odd) + "。")
+        out.append(tr("ICOBI 接近 0 而 −ICOHP 较大，两者不一致，解释时要谨慎：") +
+                   tr("、").join(tr("{0}（{1:.2f} Å）", g['pair'], g['length']) for g in odd) + tr("。"))
     m = session.minimal_info
     if m:
-        out.append(f"最小基组漏掉了 {m['spilling'] * 100:.1f}% 的电子" +
-                   ("，偏大，COHP 和 COBI 只能作参考。" if m["spilling"] > 0.05 else "，可以接受。"))
+        out.append(tr("最小基组漏掉了 {0:.1f}% 的电子", m['spilling'] * 100) +
+                   (tr("，偏大，COHP 和 COBI 只能作参考。") if m["spilling"] > 0.05 else tr("，可以接受。")))
     skipped = sum(r.status in ("aliased", "nonperiodic") for r in session.results)
     if skipped:
-        out.append(f"有 {skipped} 根键没有算（k 点太少或不是周期方向），没有计入上面的统计。")
+        out.append(tr("有 {0} 根键没有算（k 点太少或不是周期方向），没有计入上面的统计。", skipped))
     if with_c:
-        out.append("这里的 −ICOHP 是两个方向之和，除以 2 才能和 LOBSTER 或文献里的数值比较；ICOBI 可以直接比较。")
+        out.append(tr("这里的 −ICOHP 是两个方向之和，除以 2 才能和 LOBSTER 或文献里的数值比较；ICOBI 可以直接比较。"))
     return "\n".join(out)
 
 
-def _ask(text):
-    return f"【请填写：{text}】"
+def _ask(zh):
+    return f"【请填写：{zh}】"
+
+
+def _fill(en):
+    return f"[fill in: {en}]"
 
 
 def _by_element(d):
@@ -136,9 +141,9 @@ def _folder(session):
 
 
 def method_text(session) -> str:
-    """One Chinese and one English methods paragraph plus the references."""
+    """One Chinese and one English methods paragraph plus the references; only the English one in English."""
     if session.system is None:
-        raise ValueError("还没有加载数据")
+        raise ValueError(tr("还没有加载数据"))
     from . import __version__
     folder = _folder(session)
     c = read_calculation(folder or ".") if folder is not None else read_calculation("/nonexistent")
@@ -163,12 +168,12 @@ def method_text(session) -> str:
         f"{'、'.join(cited)} 由 CP2K BondDOS {__version__} 根据 CP2K 输出的哈密顿矩阵、重叠矩阵和轨道系数计算。",
     ]
     en = [
-        f"Electronic-structure calculations were performed with CP2K (version {c['version'] or _ask('CP2K version')}) [1] "
-        f"using the {c['functional'] or _ask('functional')} functional"
+        f"Electronic-structure calculations were performed with CP2K (version {c['version'] or _fill('CP2K version')}) [1] "
+        f"using the {c['functional'] or _fill('functional')} functional"
         + (f" with the {c['vdw']} dispersion correction" if c["vdw"] else "") + (f" and DFT+U (U−J: {u})" if u else "")
-        + f", the basis sets {basis or _ask('basis sets')}, the pseudopotentials {pot or _ask('pseudopotentials')}, "
-        f"a plane-wave cutoff of {cut or _ask('cutoff')} and an SCF convergence threshold of "
-        f"{c['eps_scf'] or _ask('SCF threshold')}. "
+        + f", the basis sets {basis or _fill('basis sets')}, the pseudopotentials {pot or _fill('pseudopotentials')}, "
+        f"a plane-wave cutoff of {cut or _fill('cutoff')} and an SCF convergence threshold of "
+        f"{c['eps_scf'] or _fill('SCF threshold')}. "
         + ("Only the Γ point was used" if gamma else f"The Brillouin zone was sampled with a {info['mesh']} k-point mesh")
         + (f" and Fermi-Dirac smearing at {smear:g} K" if smear else "") + ".",
         f"{' and '.join(', '.join(cited).rsplit(', ', 1))} were evaluated with CP2K BondDOS {__version__} from the Hamiltonian and overlap matrices and the "
@@ -196,7 +201,10 @@ def method_text(session) -> str:
               + (f"{both} 为 A→B 与 B→A 两个方向之和，是 LOBSTER 定义的 2 倍。" if both else ""))
     en.append(f"Integrated values are sums over the occupied states and do not depend on the broadening; curves were "
               f"broadened with a {shape[1]} function (FWHM {fwhm})."
-              + (f" Both directions (A→B and B→A) are included in {both.replace('和', 'and')}, i.e. twice the LOBSTER definition."
+              + (f" Both directions (A→B and B→A) are included in {both.replace(' 和 ', ' and ')}, i.e. twice the LOBSTER definition."
                  if both else ""))
-    return ("".join(zh) + "\n\n" + " ".join(en) + "\n\n参考文献 / References\n"
+    head = "".join(zh) + "\n\n" + " ".join(en) + "\n\n参考文献 / References\n"
+    if language() == "en":
+        head = " ".join(en) + "\n\nReferences\n"
+    return (head
             + "\n".join(f"[{i}] {r}" for i, r in enumerate(refs, 1)))

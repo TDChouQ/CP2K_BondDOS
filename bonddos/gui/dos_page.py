@@ -9,11 +9,12 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, Q
 
 from ..dosanalysis import DosProject, DosOptions, write_series_csv, write_stats_csv
 from ..dosfiles import scan_folder
+from ..i18n import N_, tr
 from ..plotting import draw_lines
 from .common import (PlotPanel, dspin, combo, make_table, set_row, fit_table_columns, fmt, group, form, card,
                      plot_table_splitter, side_panel, set_role, make_flat, last_dir, remember_dir, error_box, resource_path)
 
-REFS = [("费米能 E_F = 0", "fermi"), ("最高占据态 HOCO = 0", "hoco"), ("文件原零点", "file"), ("绝对能量", "absolute")]
+REFS = [(N_("费米能 E_F = 0"), "fermi"), (N_("最高占据态 HOCO = 0"), "hoco"), (N_("文件原零点"), "file"), (N_("绝对能量"), "absolute")]
 SHAPES = [("Gaussian", "gaussian"), ("Lorentzian", "lorentzian"), ("Pseudo-Voigt", "voigt")]
 
 
@@ -29,10 +30,10 @@ class DosPage(QWidget):
         self.timer.timeout.connect(self.update_plot)
 
         # ---- file list
-        b_files = QPushButton("导入文件…")
-        b_folder = QPushButton("导入文件夹…")
-        b_clear = make_flat(QPushButton("清空"))
-        b_demo = make_flat(QPushButton("WO₃ 示例"))
+        b_files = QPushButton(tr("导入文件…"))
+        b_folder = QPushButton(tr("导入文件夹…"))
+        b_clear = make_flat(QPushButton(tr("清空")))
+        b_demo = make_flat(QPushButton(tr("WO₃ 示例")))
         b_files.clicked.connect(self.add_files)
         b_folder.clicked.connect(self.add_folder)
         b_clear.clicked.connect(self.clear)
@@ -41,8 +42,8 @@ class DosPage(QWidget):
         self.list.setObjectName("fileList")
         self.list.setMinimumHeight(140)
         self.list.itemChanged.connect(self.schedule)
-        b_all = make_flat(QPushButton("全选"))
-        b_none = make_flat(QPushButton("全不选"))
+        b_all = make_flat(QPushButton(tr("全选")))
+        b_none = make_flat(QPushButton(tr("全不选")))
         b_all.clicked.connect(lambda: self._check_all(True))
         b_none.clicked.connect(lambda: self._check_all(False))
         fl = QVBoxLayout()
@@ -66,13 +67,13 @@ class DosPage(QWidget):
         self.ch_boxes = {}
         grid = QGridLayout()
         for i, ch in enumerate(["total", "s", "p", "d", "f"]):
-            cb = QCheckBox({"total": "总投影"}.get(ch, ch))
+            cb = QCheckBox({"total": tr("总投影")}.get(ch, ch))
             cb.setChecked(ch == "total")
             cb.toggled.connect(self.schedule)
             self.ch_boxes[ch] = cb
             grid.addWidget(cb, i // 3, i % 3)
         self.components = QLineEdit()
-        self.components.setPlaceholderText("磁量子数分量，如 dxy,dz2,px（需 COMPONENTS T）")
+        self.components.setPlaceholderText(tr("磁量子数分量，如 dxy,dz2,px（需 COMPONENTS T）"))
         self.components.editingFinished.connect(self.schedule)
         chl = QVBoxLayout()
         chl.addLayout(grid)
@@ -83,18 +84,18 @@ class DosPage(QWidget):
         self.shift = dspin(0.0, -100, 100, 0.1, 3, " eV")
         self.fwhm = dspin(0.10, 0.0, 5, 0.02, 3, " eV")
         self.shape = combo(SHAPES)
-        self.merge = QCheckBox("合并（求和）所选 KIND/文件")
-        self.occupied = QCheckBox("按占据数加权（仅原始逐轨道数据）")
-        self.idos = QCheckBox("显示积分 IDOS")
-        self.mirror = QCheckBox("β 自旋向下镜像")
+        self.merge = QCheckBox(tr("合并（求和）所选 KIND/文件"))
+        self.occupied = QCheckBox(tr("按占据数加权（仅原始逐轨道数据）"))
+        self.idos = QCheckBox(tr("显示积分 IDOS"))
+        self.mirror = QCheckBox(tr("β 自旋向下镜像"))
         self.mirror.setChecked(True)
-        self.rebroaden = QCheckBox("对已展宽曲线再展宽")
+        self.rebroaden = QCheckBox(tr("对已展宽曲线再展宽"))
         self.xmin = dspin(-10, -1000, 1000, 1, 2, " eV")
         self.xmax = dspin(8, -1000, 1000, 1, 2, " eV")
         self.smin = QLineEdit()
-        self.smin.setPlaceholderText("全部")
+        self.smin.setPlaceholderText(tr("全部"))
         self.smax = QLineEdit()
-        self.smax.setPlaceholderText("全部")
+        self.smax.setPlaceholderText(tr("全部"))
         for w in (self.ref, self.shape):
             w.currentIndexChanged.connect(self.schedule)
         for w in (self.shift, self.fwhm, self.xmin, self.xmax):
@@ -103,14 +104,14 @@ class DosPage(QWidget):
             w.toggled.connect(self.schedule)
         for w in (self.smin, self.smax):
             w.editingFinished.connect(self.schedule)
-        opts = form(("能量零点", self.ref), ("额外平移", self.shift), ("展宽 FWHM", self.fwhm), ("线型", self.shape),
-                    ("显示能区", [self.xmin, "~", self.xmax]), ("统计能区", [self.smin, "~", self.smax]))
+        opts = form((tr("能量零点"), self.ref), (tr("额外平移"), self.shift), (tr("展宽 FWHM"), self.fwhm), (tr("线型"), self.shape),
+                    (tr("显示能区"), [self.xmin, "~", self.xmax]), (tr("统计能区"), [self.smin, "~", self.smax]))
         ol = QVBoxLayout()
         ol.addLayout(opts)
         for w in (self.merge, self.occupied, self.idos, self.mirror, self.rebroaden):
             ol.addWidget(w)
-        note = QLabel("FWHM 只用于原始逐轨道（MO）数据；CP2K 的 _curve 文件已按输入的 WIDTH 展宽。"
-                      "能带中心等统计量对原始数据用离散权重精确计算，不受展宽影响。")
+        note = QLabel(tr("FWHM 只用于原始逐轨道（MO）数据；CP2K 的 _curve 文件已按输入的 WIDTH 展宽。"
+                      "能带中心等统计量对原始数据用离散权重精确计算，不受展宽影响。"))
         note.setWordWrap(True)
         set_role(note, "hint")
         ol.addWidget(note)
@@ -119,19 +120,19 @@ class DosPage(QWidget):
         ll = QVBoxLayout(left)
         ll.setContentsMargins(0, 0, 4, 0)
         ll.setSpacing(12)
-        ll.addWidget(group("数据文件 (.pdos / .dos)", fl))
-        ll.addWidget(group("轨道通道", chl))
-        ll.addWidget(group("能量与展宽", ol))
+        ll.addWidget(group(tr("数据文件 (.pdos / .dos)"), fl))
+        ll.addWidget(group(tr("轨道通道"), chl))
+        ll.addWidget(group(tr("能量与展宽"), ol))
         ll.addStretch(1)
         scroll = side_panel(left, min_width=360, max_width=400)
 
         # ---- right side
-        self.plot = PlotPanel(hint="在左侧导入 .pdos / .dos 文件或点击「WO₃ 示例」")
+        self.plot = PlotPanel(hint=tr("在左侧导入 .pdos / .dos 文件或点击「WO₃ 示例」"))
         self.plot.redraw_cb = self.redraw
-        self.stats = make_table(["名称", "通道", "自旋", "依据", "积分", "中心 ε (eV)", "宽度 (eV)", "偏度",
-                                 "峰度", "填充率", "E≤0 积分", "E≤0 中心", "上边缘 (eV)"], stretch_last=False)
-        b_csv = QPushButton("导出曲线 CSV…")
-        b_stat = QPushButton("导出统计 CSV…")
+        self.stats = make_table([tr("名称"), tr("通道"), tr("自旋"), tr("依据"), tr("积分"), tr("中心 ε (eV)"), tr("宽度 (eV)"), tr("偏度"),
+                                 tr("峰度"), tr("填充率"), tr("E≤0 积分"), tr("E≤0 中心"), tr("上边缘 (eV)")], stretch_last=False)
+        b_csv = QPushButton(tr("导出曲线 CSV…"))
+        b_stat = QPushButton(tr("导出统计 CSV…"))
         b_csv.clicked.connect(self.export_curves)
         b_stat.clicked.connect(self.export_stats)
         self.info = QLabel("")
@@ -145,7 +146,7 @@ class DosPage(QWidget):
         tbl_lay.setSpacing(8)
         tbl_lay.addWidget(self.stats, 1)
         tbl_lay.addLayout(bl)
-        stats_card = card(title="能带统计", layout=tbl_lay, margins=(16, 12, 16, 12), spacing=8)
+        stats_card = card(title=tr("能带统计"), layout=tbl_lay, margins=(16, 12, 16, 12), spacing=8)
         right = plot_table_splitter(self.plot, stats_card)
 
         split = QSplitter(Qt.Orientation.Horizontal)
@@ -160,20 +161,20 @@ class DosPage(QWidget):
 
     # ------------------------------------------------------------------ files
     def add_files(self):
-        files, _ = QFileDialog.getOpenFileNames(self, "选择 CP2K DOS/PDOS 文件", last_dir(),
-                                                "CP2K DOS (*.pdos *.dos);;所有文件 (*)")
+        files, _ = QFileDialog.getOpenFileNames(self, tr("选择 CP2K DOS/PDOS 文件"), last_dir(),
+                                                tr("CP2K DOS (*.pdos *.dos);;所有文件 (*)"))
         if files:
             remember_dir(files[0])
             self._add(files)
 
     def add_folder(self):
-        d = QFileDialog.getExistingDirectory(self, "选择包含 .pdos/.dos 的文件夹", last_dir())
+        d = QFileDialog.getExistingDirectory(self, tr("选择包含 .pdos/.dos 的文件夹"), last_dir())
         if d:
             remember_dir(d)
             f = scan_folder(d)
             files = f["pdos"] + f["dos"]
             if not files:
-                error_box(self, "没有找到文件", "该文件夹中没有 .pdos 或 .dos 文件")
+                error_box(self, tr("没有找到文件"), tr("该文件夹中没有 .pdos 或 .dos 文件"))
                 return
             self._add(files)
 
@@ -190,8 +191,8 @@ class DosPage(QWidget):
         self.list.blockSignals(True)
         base = len(self.project.data) - len(new)
         for j, d in enumerate(new):
-            mode = {"sticks": "逐轨道", "curve": "曲线", "bins": "直方图"}[d.mode]
-            kp = " · k点" if d.kpoint else ""
+            mode = {"sticks": tr("逐轨道"), "curve": tr("曲线"), "bins": tr("直方图")}[d.mode]
+            kp = tr(" · k点") if d.kpoint else ""
             it = QListWidgetItem(f"{d.name}  |  {d.label}  |  {mode}{kp}")
             it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             # raw files and their _curve partners should not be summed together
@@ -201,15 +202,15 @@ class DosPage(QWidget):
             self.list.addItem(it)
         self.list.blockSignals(False)
         for e in self.project.errors:
-            self.log(f"[DOS] 读取失败 {e}")
+            self.log(tr("[DOS] 读取失败 {0}", e))
         if self.project.errors:
-            error_box(self, "部分文件无法读取", "\n".join(self.project.errors[:10]))
+            error_box(self, tr("部分文件无法读取"), "\n".join(self.project.errors[:10]))
         if new:
-            self.log(f"[DOS] 导入 {len(new)} 组数据")
+            self.log(tr("[DOS] 导入 {0} 组数据", len(new)))
             has_curve = any(d.mode == "curve" for d in self.project.data)
             has_raw = any(d.mode == "sticks" for d in self.project.data)
             if has_curve and has_raw:
-                self.info.setText("提示：同时导入了原始文件和 _curve 文件，合并时不要同时勾选同一 KIND 的两种文件")
+                self.info.setText(tr("提示：同时导入了原始文件和 _curve 文件，合并时不要同时勾选同一 KIND 的两种文件"))
         self.update_plot()
 
     def clear(self):
@@ -268,7 +269,7 @@ class DosPage(QWidget):
         try:
             self.series, warns = self.project.build_series(items, self.options())
         except Exception as e:
-            self.info.setText(f"错误: {e}")
+            self.info.setText(tr("错误: {0}", e))
             return
         msg = []
         if warns:
@@ -276,8 +277,8 @@ class DosPage(QWidget):
         present = set(self.project.available_channels(items))
         missing = [c for c in self.options().channels if c not in present]
         if missing:
-            msg.append("文件中没有通道: " + ", ".join(missing))
-        self.info.setText("；".join(msg))
+            msg.append(tr("文件中没有通道: ") + ", ".join(missing))
+        self.info.setText(tr("；").join(msg))
         self.redraw()
         self.fill_stats()
 
@@ -296,7 +297,7 @@ class DosPage(QWidget):
             draw_lines(self.plot.figure, data, st, ylabel=ylabel,
                        fermi=(0.0 + self.shift.value()) if ref in ("fermi", "hoco") else None)
         except Exception as e:
-            self.info.setText(f"绘图失败: {e}")
+            self.info.setText(tr("绘图失败: {0}", e))
         self.plot.draw()
 
     def fill_stats(self):
@@ -317,23 +318,23 @@ class DosPage(QWidget):
     def export_curves(self):
         if not self.series:
             return
-        p, _ = QFileDialog.getSaveFileName(self, "导出曲线", str(Path(last_dir()) / "dos_curves.csv"), "CSV (*.csv)")
+        p, _ = QFileDialog.getSaveFileName(self, tr("导出曲线"), str(Path(last_dir()) / "dos_curves.csv"), "CSV (*.csv)")
         if p:
             remember_dir(p)
             try:
                 write_series_csv(p, self.series)
-                self.log(f"[DOS] 曲线已导出 {p}")
+                self.log(tr("[DOS] 曲线已导出 {0}", p))
             except Exception as e:
-                error_box(self, "导出失败", str(e))
+                error_box(self, tr("导出失败"), str(e))
 
     def export_stats(self):
         if not getattr(self, "_rows", None):
             return
-        p, _ = QFileDialog.getSaveFileName(self, "导出统计", str(Path(last_dir()) / "band_center.csv"), "CSV (*.csv)")
+        p, _ = QFileDialog.getSaveFileName(self, tr("导出统计"), str(Path(last_dir()) / "band_center.csv"), "CSV (*.csv)")
         if p:
             remember_dir(p)
             try:
                 write_stats_csv(p, self._rows)
-                self.log(f"[DOS] 统计已导出 {p}")
+                self.log(tr("[DOS] 统计已导出 {0}", p))
             except Exception as e:
-                error_box(self, "导出失败", str(e))
+                error_box(self, tr("导出失败"), str(e))

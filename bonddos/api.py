@@ -17,9 +17,10 @@ from .demo import generate_demo
 from .dosanalysis import DosOptions, DosProject, write_series_csv, write_stats_csv
 from .dosfiles import scan_folder
 from .gamma import discover_gamma_folder
+from .i18n import N_, tr
 from .kspace import parse_atom_selection, parse_periodic
 from .minimal import MinimalBasisError
-from .mokp import MOKPError, diagnose_ks_folder, find_ks_sets, read_mokp_structure
+from .mokp import MissingData, MOKPError, MOKPNotFound, SeveralKSSets, diagnose_ks_folder, find_ks_sets, read_mokp_structure
 from .population import PDOSGroup, group_ao_channels, stick_weights
 from .session import BondRequest, BondSession, SessionSettings, parse_config, session_from_config
 from .spectra import stick_descriptors
@@ -29,75 +30,75 @@ from .summary_text import summary_text
 SCHEMA = "bonddos.cli/1"
 
 ERROR_CODES: dict[str, str] = {
-    "usage": "命令行参数或调用方式有误",
-    "file_not_found": "指定的文件或文件夹不存在",
-    "no_input_found": "目录中未找到可用的 CP2K 输出文件",
-    "ambiguous_input": "存在多个候选输入文件（如多个 .mokp 或多组 KS 文件），需要显式指定",
-    "missing_data": "缺少该分析所需的矩阵或字段（例如 S(k) 或 H(k)）",
-    "invalid_value": "参数取值非法，或输出路径与输入文件冲突",
-    "internal": "未预期的内部错误",
+    "usage": N_("命令行参数或调用方式有误"),
+    "file_not_found": N_("指定的文件或文件夹不存在"),
+    "no_input_found": N_("目录中未找到可用的 CP2K 输出文件"),
+    "ambiguous_input": N_("存在多个候选输入文件（如多个 .mokp 或多组 KS 文件），需要显式指定"),
+    "missing_data": N_("缺少该分析所需的矩阵或字段（例如 S(k) 或 H(k)）"),
+    "invalid_value": N_("参数取值非法，或输出路径与输入文件冲突"),
+    "internal": N_("未预期的内部错误"),
 }
 
 EXIT_CODES: dict[str, str] = {
-    "0": "成功",
-    "1": "运行失败（error 字段说明原因）",
-    "2": "参数用法错误（ok=false, code=usage），或数据一致性检查未通过（ok=true, data.checks_passed=false，适用于 --check / gamma-check）",
+    "0": N_("成功"),
+    "1": N_("运行失败（error 字段说明原因）"),
+    "2": N_("参数用法错误（ok=false, code=usage），或数据一致性检查未通过（ok=true, data.checks_passed=false，适用于 --check / gamma-check）"),
 }
 
 BOND_STATUS: dict[str, str] = {
-    "ok": "正常：k 网格足以分辨该周期镜像",
-    "nyquist": "警告：WRAP 后该方向 |R| 正好等于 k 网格尺寸的一半，R 与 −R 混叠",
-    "gamma": "警告：该方向只有 1 个 k 点，沿该方向的周期镜像全部叠加",
-    "aliased": "未计算：WRAP 后 |R| 超过 k 网格尺寸的一半，无法分辨（JSON 中积分为 null，不计入分组均值）",
-    "nonperiodic": "未计算：非周期方向上的非零晶格平移（JSON 中积分为 null，不计入分组均值）",
+    "ok": N_("正常：k 网格足以分辨该周期镜像"),
+    "nyquist": N_("警告：WRAP 后该方向 |R| 正好等于 k 网格尺寸的一半，R 与 −R 混叠"),
+    "gamma": N_("警告：该方向只有 1 个 k 点，沿该方向的周期镜像全部叠加"),
+    "aliased": N_("未计算：WRAP 后 |R| 超过 k 网格尺寸的一半，无法分辨（JSON 中积分为 null，不计入分组均值）"),
+    "nonperiodic": N_("未计算：非周期方向上的非零晶格平移（JSON 中积分为 null，不计入分组均值）"),
 }
 
 INVOCATION: dict[str, str] = {
-    "command": "cp2k-bonddos <子命令> ...（pip 安装后）；未安装时在仓库根目录用 python main.py <子命令> ...",
-    "suggested_commands": "inspect 返回的 suggested_commands 是参数数组，不含程序名，执行时把上面的命令加在最前面",
-    "windows_exe": "发布页的 CP2K_BondDOS.exe 是图形界面程序，没有控制台输出，不能用于命令行调用；Windows 请用 pip 安装",
+    "command": N_("cp2k-bonddos <子命令> ...（pip 安装后）；未安装时在仓库根目录用 python main.py <子命令> ..."),
+    "suggested_commands": N_("inspect 返回的 suggested_commands 是参数数组，不含程序名，执行时把上面的命令加在最前面"),
+    "windows_exe": N_("Windows 命令行用发布页的 cp2k-bonddos.exe，或用 pip 安装；CP2K_BondDOS.exe 是图形界面程序，没有控制台输出"),
 }
 
 CONVENTIONS: dict[str, Any] = {
     "COHP": {
-        "sign": "负值表示成键，正值表示反键；minus_ICOHP_eV (= -ICOHP) 正值表示成键",
+        "sign": N_("负值表示成键，正值表示反键；minus_ICOHP_eV (= -ICOHP) 正值表示成键"),
         "unit": QUNIT["cohp"],
-        "default_gauge": "ecov（共价键能规范，平移不变）；eref 与 raw 仅用于 AO 表象对比或复现 v1.0.0",
+        "default_gauge": N_("ecov（共价键能规范，平移不变）；eref 与 raw 仅用于 AO 表象对比或复现 v1.0.0"),
     },
     "COOP": {
-        "sign": "正值表示成键，负值表示反键",
+        "sign": N_("正值表示成键，负值表示反键"),
         "unit": QUNIT["coop"],
     },
     "COBI": {
-        "sign": "正值表示成键键级（Löwdin 为 Wiberg 型，AO 为 Mayer 型）",
+        "sign": N_("正值表示成键键级（Löwdin 为 Wiberg 型，AO 为 Mayer 型）"),
         "unit": QUNIT["cobi"],
     },
-    "directions": "JSON 和 CSV 里的 COHP、COOP 是 A→B 与 B→A 两个方向之和，等于 LOBSTER 定义的 2 倍；"
-                  "*.lobster 文件已除以 2，与 LOBSTER 的定义相同。COBI 两者定义一致，不需要换算",
-    "integrals": "Σ_k w_k f_nk v_nk（使用 CP2K 占据数，与展宽和能量窗口无关）",
-    "energy_zero": "相对 energy_zero_eV（默认 auto：有部分占据时取费米能，否则取 HOCO/VBM）",
-    "gap": "gap_eV = cbm_eV − vbm_eV；partial_occupation 为 true 或 gap_eV 为负时体系有部分占据（金属或展宽），不能当作带隙",
-    "multiplicity": "bonds 的 multiplicity 和 cohp 分组的 count 是晶胞内不重复的键数，不是配位数（同种原子间的 R 与 −R 只算一根）",
-    "charges": "Mulliken / Löwdin 电荷 = Z_eff − 总布居；UKS 磁矩 = up − down",
+    "directions": N_("JSON 和 CSV 里的 COHP、COOP 是 A→B 与 B→A 两个方向之和，等于 LOBSTER 定义的 2 倍；"
+                  "*.lobster 文件已除以 2，与 LOBSTER 的定义相同。COBI 两者定义一致，不需要换算"),
+    "integrals": N_("Σ_k w_k f_nk v_nk（使用 CP2K 占据数，与展宽和能量窗口无关）"),
+    "energy_zero": N_("相对 energy_zero_eV（默认 auto：有部分占据时取费米能，否则取 HOCO/VBM）"),
+    "gap": N_("gap_eV = cbm_eV − vbm_eV；partial_occupation 为 true 或 gap_eV 为负时体系有部分占据（金属或展宽），不能当作带隙"),
+    "multiplicity": N_("bonds 的 multiplicity 和 cohp 分组的 count 是晶胞内不重复的键数，不是配位数（同种原子间的 R 与 −R 只算一根）"),
+    "charges": N_("Mulliken / Löwdin 电荷 = Z_eff − 总布居；UKS 磁矩 = up − down"),
 }
 
 BOND_SYNTAX: list[dict[str, str]] = [
-    {"syntax": "a b", "meaning": "1-based 原子 a 与 b 的最近一根键（Γ 点模式自动用 PAIR）"},
-    {"syntax": "a b ALL", "meaning": "a 与 b 之间所有等距的最近周期镜像"},
-    {"syntax": "a b R1 R2 R3", "meaning": "指定晶格平移矢量 R（基于 .mokp 原始坐标）"},
-    {"syntax": "a b PAIR", "meaning": "a 与 b 的全部周期镜像之和（Γ 点模式唯一有意义的模式）"},
-    {"syntax": "... ORB", "meaning": "末尾加 ORB 对该键做轨道分解（粒度由 --resolution 控制）"},
+    {"syntax": "a b", "meaning": N_("1-based 原子 a 与 b 的最近一根键（Γ 点模式自动用 PAIR）")},
+    {"syntax": "a b ALL", "meaning": N_("a 与 b 之间所有等距的最近周期镜像")},
+    {"syntax": "a b R1 R2 R3", "meaning": N_("指定晶格平移矢量 R（基于 .mokp 原始坐标）")},
+    {"syntax": "a b PAIR", "meaning": N_("a 与 b 的全部周期镜像之和（Γ 点模式唯一有意义的模式）")},
+    {"syntax": "... ORB", "meaning": N_("末尾加 ORB 对该键做轨道分解（粒度由 --resolution 控制）")},
 ]
 
 WORKFLOW: list[str] = [
-    "1. inspect PATH --json：探测输入模式、体系信息、检查结果、可用分析项与建议命令",
-    "2. bonds PATH --dmin 0.5 --dmax 3.5 --json：查看近邻原子对、晶格平移和壳层距离（无需读矩阵）",
-    "3. cohp PATH --auto DMIN DMAX --json / env PATH --json / pdos PATH --json / charges PATH --json：运行分析并导出结果；"
-    "比较多个算例用 compare PATH1 PATH2 ... --json",
-    "4. 读取返回 JSON 的 data 与 files 中的 CSV/LOBSTER/报告文件",
+    N_("1. inspect PATH --json：探测输入模式、体系信息、检查结果、可用分析项与建议命令"),
+    N_("2. bonds PATH --dmin 0.5 --dmax 3.5 --json：查看近邻原子对、晶格平移和壳层距离（无需读矩阵）"),
+    N_("3. cohp PATH --auto DMIN DMAX --json / env PATH --json / pdos PATH --json / charges PATH --json：运行分析并导出结果；"
+    "比较多个算例用 compare PATH1 PATH2 ... --json"),
+    N_("4. 读取返回 JSON 的 data 与 files 中的 CSV/LOBSTER/报告文件"),
 ]
 
-_CHECK_FAIL_WARNING = "数据一致性检查未通过，计算数值不可靠，请先排查 checks 中 ok=false 的项目"
+_CHECK_FAIL_WARNING = N_("数据一致性检查未通过，计算数值不可靠，请先排查 checks 中 ok=false 的项目")
 
 
 class CLIError(Exception):
@@ -179,31 +180,31 @@ def _describe_export_file(path: str | Path) -> dict[str, str]:
     n = p.name
     nl = n.lower()
     if nl.endswith("_bonds.csv"):
-        return _file_entry(p, "bonds_csv", "键积分汇总表（包含全部键，不受 --limit 截断）")
+        return _file_entry(p, "bonds_csv", tr("键积分汇总表（包含全部键，不受 --limit 截断）"))
     if nl.endswith("_curves.csv"):
-        return _file_entry(p, "curves_csv", "成键谱曲线与积分曲线 CSV")
+        return _file_entry(p, "curves_csv", tr("成键谱曲线与积分曲线 CSV"))
     if nl.endswith("_orbital_integrals.csv"):
-        return _file_entry(p, "orbital_integrals_csv", "轨道分解积分表 CSV")
+        return _file_entry(p, "orbital_integrals_csv", tr("轨道分解积分表 CSV"))
     if nl.endswith("_charges.csv"):
-        return _file_entry(p, "charges_csv", "Mulliken / Löwdin 电荷与磁矩表 CSV")
+        return _file_entry(p, "charges_csv", tr("Mulliken / Löwdin 电荷与磁矩表 CSV"))
     if nl.endswith("_grosspop.csv"):
-        return _file_entry(p, "grosspop_csv", "逐轨道布居表 CSV")
+        return _file_entry(p, "grosspop_csv", tr("逐轨道布居表 CSV"))
     if nl.endswith("_atom_pdos.csv"):
-        return _file_entry(p, "pdos_csv", "逐原子 PDOS 曲线 CSV")
+        return _file_entry(p, "pdos_csv", tr("逐原子 PDOS 曲线 CSV"))
     if nl.endswith("_summary.txt"):
-        return _file_entry(p, "summary_text", "结果小结和论文方法段落（中英文，待填处用【】标出）")
+        return _file_entry(p, "summary_text", tr("结果小结和论文方法段落（中英文，待填处用【】标出）"))
     if "_origin_" in nl and nl.endswith(".txt"):
-        return _file_entry(p, "origin_text", "Origin 数据文件：前三行是长名称、单位、注释")
+        return _file_entry(p, "origin_text", tr("Origin 数据文件：前三行是长名称、单位、注释"))
     if nl.endswith("_report.json"):
-        return _file_entry(p, "report_json", "完整分析报告 JSON")
+        return _file_entry(p, "report_json", tr("完整分析报告 JSON"))
     if nl.endswith(".lobster"):
-        return _file_entry(p, "lobster", f"LOBSTER 兼容文件 ({n})" + (
-            "，数值已换成 LOBSTER 的单方向定义（CSV 的一半）" if "COHP" in n or "COOP" in n else ""))
+        return _file_entry(p, "lobster", tr("LOBSTER 兼容文件 ({0})", n) + (
+            tr("，数值已换成 LOBSTER 的单方向定义（CSV 的一半）") if "COHP" in n or "COOP" in n else ""))
     if n == "POSCAR":
-        return _file_entry(p, "poscar", "晶体结构 POSCAR")
+        return _file_entry(p, "poscar", tr("晶体结构 POSCAR"))
     if nl.endswith(".png"):
-        return _file_entry(p, "plot_png", f"可视化曲线图 ({n})")
-    return _file_entry(p, "output", f"输出文件 ({n})")
+        return _file_entry(p, "plot_png", tr("可视化曲线图 ({0})", n))
+    return _file_entry(p, "output", tr("输出文件 ({0})", n))
 
 
 def _dedupe_warnings(items: list[str]) -> list[str]:
@@ -241,8 +242,8 @@ def _ensure_not_input(output_paths, input_paths) -> None:
         if ro in inputs_resolved:
             raise CLIError(
                 "invalid_value",
-                f"输出路径不能与输入文件相同: {out}",
-                hint="请指定不同的输出文件或目录",
+                tr("输出路径不能与输入文件相同: {0}", out),
+                hint=tr("请指定不同的输出文件或目录"),
             )
 
 
@@ -317,31 +318,31 @@ def _apply_ref(settings: SessionSettings, ref: str | None) -> None:
         except ValueError:
             raise CLIError(
                 "invalid_value",
-                f"无法解析能量零点 --ref: {ref!r}",
-                hint="可选 auto | hoco | midgap | fermi 或以 eV 为单位的数值",
+                tr("无法解析能量零点 --ref: {0!r}", ref),
+                hint=tr("可选 auto | hoco | midgap | fermi 或以 eV 为单位的数值"),
             )
 
 
 def _check_grid(fwhm: float, emin: float, emax: float, de: float) -> None:
     if not de > 0:
-        raise CLIError("invalid_value", f"--de 必须为正: {de}")
+        raise CLIError("invalid_value", tr("--de 必须为正: {0}", de))
     if not emax > emin:
-        raise CLIError("invalid_value", f"--emax ({emax}) 必须大于 --emin ({emin})")
+        raise CLIError("invalid_value", tr("--emax ({0}) 必须大于 --emin ({1})", emax, emin))
     if not fwhm >= 0:
-        raise CLIError("invalid_value", f"--fwhm 不能为负: {fwhm}")
+        raise CLIError("invalid_value", tr("--fwhm 不能为负: {0}", fwhm))
 
 
 def _check_periodic(periodic: str) -> None:
     text = str(periodic or "").upper().replace(" ", "")      # same spellings as kspace.parse_periodic
     if text not in ("", "NONE", "0") and set(text) - set("XYZ"):
-        raise CLIError("invalid_value", f"无法解析 --periodic: {periodic!r}", hint="可选 XYZ、XY、X、NONE 等")
+        raise CLIError("invalid_value", tr("无法解析 --periodic: {0!r}", periodic), hint=tr("可选 XYZ、XY、X、NONE 等"))
 
 
 def _check_elements(elements, structure) -> None:
     known = list(dict.fromkeys(structure.symbol(i) for i in range(1, len(structure.atoms) + 1)))
     bad = [e for e in elements or [] if e not in known]
     if bad:
-        raise CLIError("invalid_value", f"体系中没有这些元素: {', '.join(bad)}", hint="可选元素：" + ", ".join(known))
+        raise CLIError("invalid_value", tr("体系中没有这些元素: {0}", ', '.join(bad)), hint=tr("可选元素：") + ", ".join(known))
 
 
 def _parse_electrons_value(electrons, is_gamma: bool):
@@ -354,8 +355,8 @@ def _parse_electrons_value(electrons, is_gamma: bool):
     except (TypeError, ValueError):
         raise CLIError(
             "invalid_value",
-            f"k 点模式下 --electrons 必须是数值，实际为 {electrons!r}",
-            hint="例如 --electrons 64",
+            tr("k 点模式下 --electrons 必须是数值，实际为 {0!r}", electrons),
+            hint=tr("例如 --electrons 64"),
         )
 
 
@@ -402,9 +403,9 @@ def _resolve_ks_dir(folder: Path, ks_dir: str | Path | None) -> tuple[Path | Non
     if ks_dir is not None:
         kd = Path(ks_dir)
         if not kd.exists():
-            raise CLIError("file_not_found", f"KS 文件夹不存在: {kd}", hint="请检查 --ks-dir 路径")
+            raise CLIError("file_not_found", tr("KS 文件夹不存在: {0}", kd), hint=tr("请检查 --ks-dir 路径"))
         if not kd.is_dir():
-            raise CLIError("invalid_value", f"--ks-dir 必须是文件夹: {kd}")
+            raise CLIError("invalid_value", tr("--ks-dir 必须是文件夹: {0}", kd))
         sets = list(find_ks_sets(kd).keys())
         if not sets:
             warns.extend(diagnose_ks_folder(kd))
@@ -423,7 +424,7 @@ def resolve_input(path: str | Path, ks_dir: str | Path | None = None,
     """Resolve a user-supplied PATH into kpoint / gamma (or dos_only) input metadata."""
     p = Path(path)
     if not p.exists():
-        raise CLIError("file_not_found", f"路径不存在: {p}", hint="请检查文件或文件夹路径是否正确")
+        raise CLIError("file_not_found", tr("路径不存在: {0}", p), hint=tr("请检查文件或文件夹路径是否正确"))
     rp = p.resolve()
 
     if rp.is_file():
@@ -441,9 +442,9 @@ def resolve_input(path: str | Path, ks_dir: str | Path | None = None,
             )
         raise CLIError(
             "no_input_found",
-            f"无法识别的文件类型: {rp.name}（缺少 .mokp 或完整的 Γ 点输出文件）",
-            hint="请传入 .mokp 文件、包含 .mokp 或 Γ 点输出（S/KS CSR + MOLog + 结构）的文件夹；"
-                 "运行 `CP2K_BondDOS template` 或 `CP2K_BondDOS template --gamma` 查看 CP2K 输入设置",
+            tr("无法识别的文件类型: {0}（缺少 .mokp 或完整的 Γ 点输出文件）", rp.name),
+            hint=tr("请传入 .mokp 文件、包含 .mokp 或 Γ 点输出（S/KS CSR + MOLog + 结构）的文件夹；"
+                 "运行 `CP2K_BondDOS template` 或 `CP2K_BondDOS template --gamma` 查看 CP2K 输入设置"),
         )
 
     # Directory
@@ -460,8 +461,8 @@ def resolve_input(path: str | Path, ks_dir: str | Path | None = None,
         names = [m.name for m in mokps]
         raise CLIError(
             "ambiguous_input",
-            f"目录 {folder.name} 中找到 {len(mokps)} 个 .mokp 文件",
-            hint="请直接指定其中一个 .mokp 文件：" + ", ".join(names),
+            tr("目录 {0} 中找到 {1} 个 .mokp 文件", folder.name, len(mokps)),
+            hint=tr("请直接指定其中一个 .mokp 文件：") + ", ".join(names),
         )
 
     gf = discover_gamma_folder(folder)
@@ -476,8 +477,8 @@ def resolve_input(path: str | Path, ks_dir: str | Path | None = None,
         )
     raise CLIError(
         "no_input_found",
-        f"目录 {folder} 中未找到 .mokp 文件，且作为 Γ 点模式缺少以下文件：" + "；".join(missing),
-        hint="k 点模式请参考 `CP2K_BondDOS template`；无 &KPOINTS 的 Γ 点模式请参考 `CP2K_BondDOS template --gamma`",
+        tr("目录 {0} 中未找到 .mokp 文件，且作为 Γ 点模式缺少以下文件：", folder) + tr("；").join(missing),
+        hint=tr("k 点模式请参考 `CP2K_BondDOS template`；无 &KPOINTS 的 Γ 点模式请参考 `CP2K_BondDOS template --gamma`"),
     )
 
 
@@ -497,12 +498,12 @@ def _load_session(resolved: ResolvedInput, settings: SessionSettings | None = No
         else:
             if ks_set is not None:
                 if resolved.ks_dir is None:
-                    raise CLIError("missing_data", "指定了 --ks-set，但未找到任何 KS CSR 文件夹",
-                                   hint="请同时指定 --ks-dir")
+                    raise CLIError("missing_data", tr("指定了 --ks-set，但未找到任何 KS CSR 文件夹"),
+                                   hint=tr("请同时指定 --ks-dir"))
                 sets = find_ks_sets(resolved.ks_dir)
                 if ks_set not in sets:
-                    raise CLIError("invalid_value", f"未知的 --ks-set: {ks_set!r}",
-                                   hint="可选值：" + ("; ".join(sets) if sets else "无"))
+                    raise CLIError("invalid_value", tr("未知的 --ks-set: {0!r}", ks_set),
+                                   hint=tr("可选值：") + ("; ".join(sets) if sets else tr("无")))
             el = _parse_electrons_value(electrons, False)
             sess.load(resolved.mokp, resolved.ks_dir, ks_set=ks_set, periodic=periodic,
                       electrons=el, progress=progress)
@@ -510,8 +511,8 @@ def _load_session(resolved: ResolvedInput, settings: SessionSettings | None = No
         raise
     except MOKPError as exc:
         msg = str(exc)
-        if "多组文件" in msg:
-            raise CLIError("ambiguous_input", msg, hint="请用 --ks-set 指定其中一组 KS 文件")
+        if isinstance(exc, SeveralKSSets):
+            raise CLIError("ambiguous_input", msg, hint=tr("请用 --ks-set 指定其中一组 KS 文件"))
         raise CLIError("missing_data", msg)
     except FileNotFoundError as exc:
         raise CLIError("file_not_found", str(exc))
@@ -528,19 +529,19 @@ def expand_dos_inputs(patterns: list[str]) -> list[Path]:
         if glob.has_magic(raw):
             matches = sorted(Path(x) for x in glob.glob(raw) if Path(x).is_file())
             if not matches:
-                raise CLIError("file_not_found", f"通配符未匹配到任何文件: {raw}",
-                               hint="请确认路径与扩展名（.dos / .pdos）")
+                raise CLIError("file_not_found", tr("通配符未匹配到任何文件: {0}", raw),
+                               hint=tr("请确认路径与扩展名（.dos / .pdos）"))
             candidates = matches
         else:
             p = Path(raw)
             if not p.exists():
-                raise CLIError("file_not_found", f"文件或文件夹不存在: {raw}")
+                raise CLIError("file_not_found", tr("文件或文件夹不存在: {0}", raw))
             if p.is_dir():
                 sc = scan_folder(p)
                 candidates = sc["dos"] + sc["pdos"]
                 if not candidates:
-                    raise CLIError("no_input_found", f"文件夹中未找到 .dos 或 .pdos 文件: {raw}",
-                                   hint="请在 CP2K 输入的 &DFT/&PRINT 中添加 &DOS 段")
+                    raise CLIError("no_input_found", tr("文件夹中未找到 .dos 或 .pdos 文件: {0}", raw),
+                                   hint=tr("请在 CP2K 输入的 &DFT/&PRINT 中添加 &DOS 段"))
             else:
                 candidates = [p]
         for c in candidates:
@@ -574,7 +575,7 @@ def inspect_path(path: str | Path, ks_dir: str | Path | None = None,
     """Inspect a folder or .mokp file: contents, mode, system summary, checks, availability, suggestions."""
     p = Path(path)
     if not p.exists():
-        raise CLIError("file_not_found", f"路径不存在: {p}", hint="请检查文件或文件夹路径")
+        raise CLIError("file_not_found", tr("路径不存在: {0}", p), hint=tr("请检查文件或文件夹路径"))
     rp = p.resolve()
     folder = rp if rp.is_dir() else rp.parent
     scanned = scan_folder(folder)
@@ -596,14 +597,14 @@ def inspect_path(path: str | Path, ks_dir: str | Path | None = None,
             k: {
                 "available": False,
                 "reason": reason,
-                "cp2k_hint": "k 点模式运行 `template`；Γ 点模式运行 `template --gamma`",
+                "cp2k_hint": tr("k 点模式运行 `template`；Γ 点模式运行 `template --gamma`"),
             }
             for k in ("cohp", "coop", "cobi", "pdos", "charges")
         }
         available["dos"] = {
             "available": False,
-            "reason": "目录中没有 .dos 或 .pdos 文件",
-            "cp2k_hint": "在 CP2K 输入的 &DFT/&PRINT 中添加 &DOS 段",
+            "reason": tr("目录中没有 .dos 或 .pdos 文件"),
+            "cp2k_hint": tr("在 CP2K 输入的 &DFT/&PRINT 中添加 &DOS 段"),
         }
         return {
             "data": {
@@ -627,8 +628,8 @@ def inspect_path(path: str | Path, ks_dir: str | Path | None = None,
         available = {
             k: {
                 "available": False,
-                "reason": "目录中只有 .dos/.pdos 文件，没有波函数/矩阵文件（.mokp 或 Γ 点 CSR+MOLog）",
-                "cp2k_hint": "k 点模式运行 `template`；Γ 点模式运行 `template --gamma`",
+                "reason": tr("目录中只有 .dos/.pdos 文件，没有波函数/矩阵文件（.mokp 或 Γ 点 CSR+MOLog）"),
+                "cp2k_hint": tr("k 点模式运行 `template`；Γ 点模式运行 `template --gamma`"),
             }
             for k in ("cohp", "coop", "cobi", "pdos", "charges")
         }
@@ -658,7 +659,7 @@ def inspect_path(path: str | Path, ks_dir: str | Path | None = None,
     checks, checks_passed = _checks_payload(sysm.checks)
     warnings.extend(info["mesh_messages"] + info["warnings"])
     if not checks_passed:
-        warnings.append(_CHECK_FAIL_WARNING)
+        warnings.append(tr(_CHECK_FAIL_WARNING))
 
     elements_indices: dict[str, list[int]] = {}
     for a in sysm.d.atoms:
@@ -693,41 +694,41 @@ def inspect_path(path: str | Path, ks_dir: str | Path | None = None,
         system_summary["ks_dir"] = str(resolved.ks_dir) if resolved.ks_dir else None
         system_summary["ks_sets"] = resolved.ks_sets or []
 
-    s_hint = ("在 &MO_KP 中添加 AO_EXPORT_TYPE OVERLAP_MATRIX" if resolved.mode == "kpoint"
-              else "在 &DFT/&PRINT 中添加 &S_CSR_WRITE ON")
-    h_hint = ("在 &DFT/&PRINT 中添加 &KS_CSR_WRITE ON（REAL_SPACE F）" if resolved.mode == "kpoint"
-              else "在 &DFT/&PRINT 中添加 &KS_CSR_WRITE ON")
+    s_hint = (tr("在 &MO_KP 中添加 AO_EXPORT_TYPE OVERLAP_MATRIX") if resolved.mode == "kpoint"
+              else tr("在 &DFT/&PRINT 中添加 &S_CSR_WRITE ON"))
+    h_hint = (tr("在 &DFT/&PRINT 中添加 &KS_CSR_WRITE ON（REAL_SPACE F）") if resolved.mode == "kpoint"
+              else tr("在 &DFT/&PRINT 中添加 &KS_CSR_WRITE ON"))
 
     available = {
         "cohp": {
             "available": bool(sysm.has_H),
-            "reason": None if sysm.has_H else "缺少哈密顿/KS 矩阵 H(k)",
+            "reason": None if sysm.has_H else tr("缺少哈密顿/KS 矩阵 H(k)"),
             "cp2k_hint": None if sysm.has_H else h_hint,
         },
         "coop": {
             "available": bool(sysm.has_S),
-            "reason": None if sysm.has_S else "缺少重叠矩阵 S(k)",
+            "reason": None if sysm.has_S else tr("缺少重叠矩阵 S(k)"),
             "cp2k_hint": None if sysm.has_S else s_hint,
         },
         "cobi": {
             "available": bool(sysm.has_S),
-            "reason": None if sysm.has_S else "缺少重叠矩阵 S(k)",
+            "reason": None if sysm.has_S else tr("缺少重叠矩阵 S(k)"),
             "cp2k_hint": None if sysm.has_S else s_hint,
         },
         "pdos": {
             "available": bool(sysm.has_S),
-            "reason": None if sysm.has_S else "缺少重叠矩阵 S(k)",
+            "reason": None if sysm.has_S else tr("缺少重叠矩阵 S(k)"),
             "cp2k_hint": None if sysm.has_S else s_hint,
         },
         "charges": {
             "available": bool(sysm.has_S),
-            "reason": None if sysm.has_S else "缺少重叠矩阵 S(k)",
+            "reason": None if sysm.has_S else tr("缺少重叠矩阵 S(k)"),
             "cp2k_hint": None if sysm.has_S else s_hint,
         },
         "dos": {
             "available": has_dos,
-            "reason": None if has_dos else "目录中没有 .dos 或 .pdos 文件",
-            "cp2k_hint": None if has_dos else "在 &DFT/&PRINT 中添加 &DOS 段",
+            "reason": None if has_dos else tr("目录中没有 .dos 或 .pdos 文件"),
+            "cp2k_hint": None if has_dos else tr("在 &DFT/&PRINT 中添加 &DOS 段"),
         },
     }
 
@@ -794,13 +795,13 @@ def list_bonds(path: str | Path, dmin: float = 0.5, dmax: float = 3.0,
                periodic: str = "XYZ") -> dict[str, Any]:
     """Neighbor search without loading electronic matrices; returns bonds and shells."""
     if dmin < 0:
-        raise CLIError("invalid_value", f"--dmin 不能为负数: {dmin}")
+        raise CLIError("invalid_value", tr("--dmin 不能为负数: {0}", dmin))
     if dmax <= dmin:
-        raise CLIError("invalid_value", f"--dmax ({dmax}) 必须大于 --dmin ({dmin})")
+        raise CLIError("invalid_value", tr("--dmax ({0}) 必须大于 --dmin ({1})", dmax, dmin))
     ea = eb = None
     if elements:
         if len(elements) > 2:
-            raise CLIError("usage", f"--elements 最多接受 2 个元素符号，实际给了 {len(elements)} 个")
+            raise CLIError("usage", tr("--elements 最多接受 2 个元素符号，实际给了 {0} 个", len(elements)))
         ea = [elements[0]]
         eb = [elements[1]] if len(elements) == 2 else None
 
@@ -811,7 +812,7 @@ def list_bonds(path: str | Path, dmin: float = 0.5, dmax: float = 3.0,
         if resolved.mode == "gamma":
             cell, atom_objs, _ = read_structure_file(resolved.gamma_files.struct_file)
             if cell is None or not atom_objs:
-                raise CLIError("missing_data", f"结构文件 {resolved.gamma_files.struct_file} 缺少晶胞或原子")
+                raise CLIError("missing_data", tr("结构文件 {0} 缺少晶胞或原子", resolved.gamma_files.struct_file))
         else:
             cell, atom_objs = read_mokp_structure(resolved.mokp)
     except CLIError:
@@ -876,13 +877,13 @@ def compute_charges(path: str | Path, out: str | Path | None = None,
     checks, checks_passed = _checks_payload(sysm.checks)
     warnings = list(resolved.warnings or []) + list(sysm.warnings) + list(sess.notes)
     if not checks_passed:
-        warnings.append(_CHECK_FAIL_WARNING)
+        warnings.append(tr(_CHECK_FAIL_WARNING))
     if not sysm.has_S:
         raise CLIError(
             "missing_data",
-            "需要重叠矩阵 S(k) 才能计算 Mulliken / Löwdin 电荷",
-            hint=("k 点模式请在 &MO_KP 中设置 AO_EXPORT_TYPE OVERLAP_MATRIX"
-                  if resolved.mode == "kpoint" else "Γ 点模式请添加 &S_CSR_WRITE ON"),
+            tr("需要重叠矩阵 S(k) 才能计算 Mulliken / Löwdin 电荷"),
+            hint=(tr("k 点模式请在 &MO_KP 中设置 AO_EXPORT_TYPE OVERLAP_MATRIX")
+                  if resolved.mode == "kpoint" else tr("Γ 点模式请添加 &S_CSR_WRITE ON")),
         )
     if out is not None:
         _ensure_not_input([out], _session_input_paths(sess, [path]))
@@ -935,7 +936,7 @@ def compute_charges(path: str | Path, out: str | Path | None = None,
                 if sysm.ns == 2:
                     vals += [f"{row['mulliken_moment']:.5f}", f"{row['lowdin_moment']:.5f}"]
                 wr.writerow(vals)
-        files.append(_file_entry(op, "charges_csv", "Mulliken / Löwdin 电荷与磁矩表 CSV"))
+        files.append(_file_entry(op, "charges_csv", tr("Mulliken / Löwdin 电荷与磁矩表 CSV")))
 
     return {
         "data": {
@@ -1119,13 +1120,13 @@ def run_cohp(
 ) -> dict[str, Any]:
     """Run k-point or Gamma-only COHP/COOP/COBI analysis from either a cohp.in file or flags."""
     if limit < 0:
-        raise CLIError("invalid_value", f"--limit 不能为负数: {limit}")
+        raise CLIError("invalid_value", tr("--limit 不能为负数: {0}", limit))
     if no_files and plot:
-        raise CLIError("usage", "--no-files 不能与 --plot 同时使用", hint="如需保存图片请去掉 --no-files")
+        raise CLIError("usage", tr("--no-files 不能与 --plot 同时使用"), hint=tr("如需保存图片请去掉 --no-files"))
 
     p = Path(path)
     if not p.exists():
-        raise CLIError("file_not_found", f"路径不存在: {p}", hint="请检查配置文件、.mokp 或文件夹路径")
+        raise CLIError("file_not_found", tr("路径不存在: {0}", p), hint=tr("请检查配置文件、.mokp 或文件夹路径"))
 
     cfg_mode = is_config_file(p)
     warnings: list[str] = []
@@ -1134,12 +1135,12 @@ def run_cohp(
         try:
             cfg = parse_config(p)
             if "MOKP" not in cfg and "GAMMA_DIR" not in cfg:
-                raise CLIError("invalid_value", f"配置文件 {p.name} 中没有 MOKP 或 GAMMA_DIR",
-                               hint="参考 cohp.in.example，或不用配置文件：cohp <文件夹> --bond '1 2' --json")
+                raise CLIError("invalid_value", tr("配置文件 {0} 中没有 MOKP 或 GAMMA_DIR", p.name),
+                               hint=tr("参考 cohp.in.example，或不用配置文件：cohp <文件夹> --bond '1 2' --json"))
             sess, reqs, auto_spec = session_from_config(cfg, progress=progress)
         except MOKPError as exc:
             msg = str(exc)
-            code = "file_not_found" if "找不到" in msg else "missing_data"
+            code = "file_not_found" if isinstance(exc, MOKPNotFound) else "missing_data"
             raise CLIError(code, msg)
         except ValueError as exc:
             raise CLIError("invalid_value", str(exc))
@@ -1152,15 +1153,15 @@ def run_cohp(
         if not check_only and not bonds and auto is None:
             raise CLIError(
                 "usage",
-                "未指定要计算的键（请提供 --bond 或 --auto）",
-                hint=f"可先运行 `CP2K_BondDOS bonds \"{p}\" --dmin 0.5 --dmax 3.5 --json` 查看近邻原子对和壳层距离",
+                tr("未指定要计算的键（请提供 --bond 或 --auto）"),
+                hint=tr("可先运行 `CP2K_BondDOS bonds \"{0}\" --dmin 0.5 --dmax 3.5 --json` 查看近邻原子对和壳层距离", p),
             )
         if auto is not None:
             dmin, dmax = float(auto[0]), float(auto[1])
             if dmin < 0 or dmax <= dmin:
-                raise CLIError("invalid_value", f"--auto 距离范围无效: {dmin} {dmax}（需满足 0 <= dmin < dmax）")
+                raise CLIError("invalid_value", tr("--auto 距离范围无效: {0} {1}（需满足 0 <= dmin < dmax）", dmin, dmax))
         if elements and len(elements) > 2:
-            raise CLIError("usage", f"--elements 最多接受 2 个元素符号，实际给了 {len(elements)} 个")
+            raise CLIError("usage", tr("--elements 最多接受 2 个元素符号，实际给了 {0} 个", len(elements)))
 
         _check_grid(fwhm, emin, emax, de)
         settings = SessionSettings(
@@ -1188,9 +1189,9 @@ def run_cohp(
         try:
             reqs = [BondRequest.parse(b, eff_mode) for b in (bonds or [])]
         except ValueError as exc:
-            raise CLIError("invalid_value", f"无法解析 --bond: {exc}",
-                           hint="写原子编号，如 --bond '1 2'、'1 2 ALL'、'1 2 PAIR'、'1 2 -1 0 0 ORB'；"
-                                "编号可用 inspect 或 bonds 查看，按元素找键请用 --auto 配合 --elements")
+            raise CLIError("invalid_value", tr("无法解析 --bond: {0}", exc),
+                           hint=tr("写原子编号，如 --bond '1 2'、'1 2 ALL'、'1 2 PAIR'、'1 2 -1 0 0 ORB'；"
+                                "编号可用 inspect 或 bonds 查看，按元素找键请用 --auto 配合 --elements"))
         if orbitals:
             for rq in reqs:
                 rq.resolve = True
@@ -1210,7 +1211,7 @@ def run_cohp(
     checks, checks_passed = _checks_payload(sess.system.checks)
     warnings.extend(info["mesh_messages"] + info["warnings"])
     if not checks_passed:
-        warnings.append(_CHECK_FAIL_WARNING)
+        warnings.append(tr(_CHECK_FAIL_WARNING))
 
     if check_only:
         return {
@@ -1232,15 +1233,15 @@ def run_cohp(
     try:
         sess.compute(reqs, auto_spec, progress=progress)
     except MinimalBasisError as exc:
-        raise CLIError("invalid_value", str(exc), hint="去掉 --basis minimal 即用默认的 AO 表象")
+        raise CLIError("invalid_value", str(exc), hint=tr("去掉 --basis minimal 即用默认的 AO 表象"))
     except ValueError as exc:
         msg = str(exc)
-        code = "missing_data" if "没有可计算的量" in msg or "需要重叠矩阵" in msg else "invalid_value"
+        code = "missing_data" if isinstance(exc, MissingData) else "invalid_value"
         raise CLIError(code, msg)
 
     warnings.extend(sess.notes)
     if not sess.system.has_H:
-        warnings.append("未提供 H(k)，本次结果不包含 COHP（仅计算了可用量）")
+        warnings.append(tr("未提供 H(k)，本次结果不包含 COHP（仅计算了可用量）"))
 
     bond_rows, groups_out, truncated = _serialize_bond_results(sess, limit)
 
@@ -1295,20 +1296,20 @@ def run_gamma_check(folder: str | Path, periodic: str = "XYZ", electrons=None,
     """Load and check a Gamma-only CP2K folder."""
     p = Path(folder)
     if not p.exists():
-        raise CLIError("file_not_found", f"路径不存在: {p}")
+        raise CLIError("file_not_found", tr("路径不存在: {0}", p))
     sess = BondSession()
     try:
         sess.load_gamma(p, periodic=periodic, electrons=electrons,
                         max_unocc_ev=max_unocc_ev, progress=progress)
     except MOKPError as exc:
-        raise CLIError("no_input_found", str(exc), hint="运行 `CP2K_BondDOS template --gamma` 查看 Γ 点模式所需输出")
+        raise CLIError("no_input_found", str(exc), hint=tr("运行 `CP2K_BondDOS template --gamma` 查看 Γ 点模式所需输出"))
     except ValueError as exc:
         raise CLIError("invalid_value", str(exc))
     info = sess.summary()
     checks, checks_passed = _checks_payload(sess.system.checks)
     warnings = list(info["warnings"])
     if not checks_passed:
-        warnings.append(_CHECK_FAIL_WARNING)
+        warnings.append(tr(_CHECK_FAIL_WARNING))
     return {
         "data": {
             "system": info,
@@ -1356,7 +1357,7 @@ def run_pdos(
     if gamma:
         p = Path(path)
         if not p.exists():
-            raise CLIError("file_not_found", f"路径不存在: {p}")
+            raise CLIError("file_not_found", tr("路径不存在: {0}", p))
         resolved = ResolvedInput(mode="gamma", input_path=p.resolve(),
                                  folder=p.resolve() if p.is_dir() else p.resolve().parent)
     else:
@@ -1369,12 +1370,12 @@ def run_pdos(
     info = sess.summary()
     warnings = [w for w in (resolved.warnings or []) + info["mesh_messages"] + info["warnings"] if "KS" not in w]
     if not checks_passed:
-        warnings.append(_CHECK_FAIL_WARNING)
+        warnings.append(tr(_CHECK_FAIL_WARNING))
     if not sysm.has_S:
         raise CLIError(
             "missing_data",
-            "需要 S(k)（MO_KP 的 AO_EXPORT_TYPE OVERLAP_MATRIX）",
-            hint="k 点模式在 &MO_KP 中添加 AO_EXPORT_TYPE OVERLAP_MATRIX；Γ 点模式添加 &S_CSR_WRITE ON",
+            tr("需要 S(k)（MO_KP 的 AO_EXPORT_TYPE OVERLAP_MATRIX）"),
+            hint=tr("k 点模式在 &MO_KP 中添加 AO_EXPORT_TYPE OVERLAP_MATRIX；Γ 点模式添加 &S_CSR_WRITE ON"),
         )
 
     out_paths = [out, stats, charges, plot]
@@ -1410,7 +1411,7 @@ def run_pdos(
         wr.writerow(["E-Eref_eV"] + [f"{n}[{spin_name[sp]}]" for sp in cur for n in names])
         for row in np.column_stack([grid] + [cur[sp][n] for sp in cur for n in names]):
             wr.writerow([f"{x:.6g}" for x in row])
-    files.append(_file_entry(out_p, "pdos_csv", "原子/轨道分辨 PDOS 曲线 CSV"))
+    files.append(_file_entry(out_p, "pdos_csv", tr("原子/轨道分辨 PDOS 曲线 CSV")))
 
     if stats:
         stats_p = Path(stats)
@@ -1422,7 +1423,7 @@ def run_pdos(
             wr.writerow(keys)
             for r in rows:
                 wr.writerow([r[k] if isinstance(r[k], (str, int)) else f"{r[k]:.6f}" for k in keys])
-        files.append(_file_entry(stats_p, "stats_csv", "能带统计表 CSV"))
+        files.append(_file_entry(stats_p, "stats_csv", tr("能带统计表 CSV")))
 
     if charges:
         ch_p = Path(charges)
@@ -1435,7 +1436,7 @@ def run_pdos(
             for i, a in enumerate(sysm.d.atoms):
                 wr.writerow([a.index, a.element, a.z_eff, f"{pm.charges[i]:.5f}", f"{pl.charges[i]:.5f}"] +
                             ([f"{pm.moments[i]:.5f}", f"{pl.moments[i]:.5f}"] if sysm.ns == 2 else []))
-        files.append(_file_entry(ch_p, "charges_csv", "Mulliken / Löwdin 电荷与磁矩表 CSV"))
+        files.append(_file_entry(ch_p, "charges_csv", tr("Mulliken / Löwdin 电荷与磁矩表 CSV")))
 
     return {
         "data": {
@@ -1482,7 +1483,7 @@ def run_dos(
     pr = DosProject()
     pr.add_files([str(p) for p in paths])
     if not pr.data:
-        raise CLIError("no_input_found", "未成功读取任何 DOS/PDOS 数据：" + "；".join(pr.errors))
+        raise CLIError("no_input_found", tr("未成功读取任何 DOS/PDOS 数据：") + tr("；").join(pr.errors))
     chans = tuple(x.strip() for x in channels.split(",") if x.strip())
     opt = DosOptions(reference=ref, fwhm=fwhm, channels=chans, merge=merge, occupied=occupied, scale=scale)
     series, warns = pr.build_series(pr.data, opt)
@@ -1493,12 +1494,12 @@ def run_dos(
         op = Path(out)
         op.parent.mkdir(parents=True, exist_ok=True)
         write_series_csv(op, series)
-        files.append(_file_entry(op, "dos_csv", "DOS/PDOS 曲线 CSV"))
+        files.append(_file_entry(op, "dos_csv", tr("DOS/PDOS 曲线 CSV")))
     if stats:
         sp = Path(stats)
         sp.parent.mkdir(parents=True, exist_ok=True)
         write_stats_csv(sp, rows)
-        files.append(_file_entry(sp, "stats_csv", "DOS/PDOS 统计表 CSV"))
+        files.append(_file_entry(sp, "stats_csv", tr("DOS/PDOS 统计表 CSV")))
 
     notes = _dedupe_warnings(list(pr.notes) + list(warns))
     return {
@@ -1523,7 +1524,7 @@ def run_merge_pdos(patterns: list[str], ref: str = "fermi", fwhm: float = 0.1,
     pr = DosProject()
     pr.add_files([str(p) for p in paths])
     if not pr.data:
-        raise CLIError("no_input_found", "未成功读取任何 PDOS 数据：" + "；".join(pr.errors))
+        raise CLIError("no_input_found", tr("未成功读取任何 PDOS 数据：") + tr("；").join(pr.errors))
     chans = tuple(c for c in pr.available_channels() if c in ("total", "s", "p", "d", "f"))
     series, warns = pr.build_series(pr.data, DosOptions(reference=ref, fwhm=fwhm, channels=chans, merge=True))
     op = Path(out)
@@ -1536,7 +1537,7 @@ def run_merge_pdos(patterns: list[str], ref: str = "fermi", fwhm: float = 0.1,
             "n_series": len(series),
             "notes": _dedupe_warnings(list(pr.notes) + list(warns)),
         },
-        "files": [_file_entry(op, "merged_pdos", "合并后的 PDOS 曲线")],
+        "files": [_file_entry(op, "merged_pdos", tr("合并后的 PDOS 曲线"))],
         "warnings": _dedupe_warnings(list(pr.notes) + list(warns) + list(pr.errors)),
         "exit_code": 0,
     }
@@ -1550,7 +1551,7 @@ def run_band_center(patterns: list[str], ref: str = "fermi", fwhm: float = 0.1,
     pr = DosProject()
     pr.add_files([str(p) for p in paths])
     if not pr.data:
-        raise CLIError("no_input_found", "未成功读取任何 PDOS 数据：" + "；".join(pr.errors))
+        raise CLIError("no_input_found", tr("未成功读取任何 PDOS 数据：") + tr("；").join(pr.errors))
     chans = tuple(c for c in pr.available_channels() if c in ("total", "s", "p", "d", "f"))
     series, warns = pr.build_series(
         pr.data, DosOptions(reference=ref, fwhm=fwhm, channels=chans, merge=len(pr.data) > 1)
@@ -1573,7 +1574,7 @@ def run_band_center(patterns: list[str], ref: str = "fermi", fwhm: float = 0.1,
             "notes": _dedupe_warnings(list(pr.notes) + list(warns)),
             "text": text,
         },
-        "files": [_file_entry(op, "band_center", "能带中心报告文件")],
+        "files": [_file_entry(op, "band_center", tr("能带中心报告文件"))],
         "warnings": _dedupe_warnings(list(pr.notes) + list(warns) + list(pr.errors)),
         "exit_code": 0,
     }
@@ -1590,7 +1591,7 @@ def run_template(mesh=(3, 3, 3), added_mos: int = 50, uks: bool = False, smear: 
         op = Path(out)
         op.parent.mkdir(parents=True, exist_ok=True)
         op.write_text(text, encoding="utf-8")
-        files.append(_file_entry(op, "cp2k_template", "CP2K 输入片段"))
+        files.append(_file_entry(op, "cp2k_template", tr("CP2K 输入片段")))
     return {
         "data": {
             "mode": "gamma" if gamma else "kpoint",
@@ -1618,7 +1619,7 @@ def run_demo(folder: str | Path, uks: bool = False, metal: bool = False) -> dict
         encoding="utf-8",
     )
     files = [
-        _file_entry(p, "demo_data", f"合成演示文件 ({p.name})")
+        _file_entry(p, "demo_data", tr("合成演示文件 ({0})", p.name))
         for p in sorted(out_folder.iterdir()) if p.is_file()
     ]
     return {
@@ -1629,6 +1630,6 @@ def run_demo(folder: str | Path, uks: bool = False, metal: bool = False) -> dict
             "metal": bool(metal),
         },
         "files": files,
-        "warnings": ["这是合成紧束缚模型演示数据，不是 CP2K 计算结果"],
+        "warnings": [tr("这是合成紧束缚模型演示数据，不是 CP2K 计算结果")],
         "exit_code": 0,
     }

@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 
 from .constants import HARTREE_EV, CP2K_COMPONENT_ALIASES, L_LETTER
+from .i18n import tr
 
 _NUM = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[EeDd][+-]?\d+)?"
 _ENERGY_LABEL = re.compile(r"(Eigenvalue|Energy)\s*\[\s*([^\]]+?)\s*\]", re.I)
@@ -30,7 +31,7 @@ def _unit_factor(unit: str) -> float:
         return HARTREE_EV
     if key == "ev":
         return 1.0
-    raise DOSFileError(f"不支持的能量单位 {unit!r}")
+    raise DOSFileError(tr("不支持的能量单位 {0!r}", unit))
 
 
 def _numbers(text):
@@ -112,7 +113,7 @@ def _split_blocks(lines):
     if rows:
         blocks.append((hdr, rows))
     if not blocks:
-        raise DOSFileError("文件中没有数值数据")
+        raise DOSFileError(tr("文件中没有数值数据"))
     return blocks
 
 
@@ -144,11 +145,11 @@ def _parse_rows(rows):
         try:
             vals = [float(t.replace("D", "E").replace("d", "e")) for t in toks]
         except ValueError:
-            raise DOSFileError(f"第 {i + 1} 行数据无法解析（可能是 CP2K 输出 '*****' 溢出）: {r[:60]}")
+            raise DOSFileError(tr("第 {0} 行数据无法解析（可能是 CP2K 输出 '*****' 溢出）: {1}", i + 1, r[:60]))
         if ncol is None:
             ncol = len(vals)
         elif len(vals) != ncol:
-            raise DOSFileError("数据列数不一致，文件可能被截断或混入了多次输出")
+            raise DOSFileError(tr("数据列数不一致，文件可能被截断或混入了多次输出"))
         data.append(vals)
     return np.asarray(data, float)
 
@@ -196,7 +197,7 @@ def read_dos_file(path, block: int | str = "last") -> list[DosData]:
     try:
         text = path.read_text(encoding="utf-8-sig", errors="replace")
     except OSError as e:
-        raise DOSFileError(f"无法读取 {path}: {e}")
+        raise DOSFileError(tr("无法读取 {0}: {1}", path, e))
     blocks = _split_blocks(text.splitlines())
     if block == "last":
         hdr, rows = blocks[-1]
@@ -204,14 +205,14 @@ def read_dos_file(path, block: int | str = "last") -> list[DosData]:
         hdr, rows = blocks[int(block) - 1]
     data = _parse_rows(rows)
     if not np.all(np.isfinite(data)):
-        raise DOSFileError("数据中含 NaN/Inf")
+        raise DOSFileError(tr("数据中含 NaN/Inf"))
     col_line = None
     for h in reversed(hdr):
         if _ENERGY_LABEL.search(h):
             col_line = h
             break
     if col_line is None:
-        raise DOSFileError(f"{path.name}: 找不到能量列标题（Energy[...] / Eigenvalue [...]）")
+        raise DOSFileError(tr("{0}: 找不到能量列标题（Energy[...] / Eigenvalue [...]）", path.name))
     m = _ENERGY_LABEL.search(col_line)
     factor = _unit_factor(m.group(2))
     after = col_line[m.end():].split()
@@ -253,10 +254,10 @@ def read_dos_file(path, block: int | str = "last") -> list[DosData]:
         # columns: MO, E, Occupation, [Total], components...
         labels = after
         if not labels or labels[0].lower() != "occupation":
-            raise DOSFileError(f"{path.name}: 原始 PDOS 表头应在能量后为 Occupation")
+            raise DOSFileError(tr("{0}: 原始 PDOS 表头应在能量后为 Occupation", path.name))
         labels = labels[1:]
         if len(labels) != data.shape[1] - 3:
-            raise DOSFileError(f"{path.name}: 表头列数 ({len(labels)}) 与数据列数 ({data.shape[1] - 3}) 不符")
+            raise DOSFileError(tr("{0}: 表头列数 ({1}) 与数据列数 ({2}) 不符", path.name, len(labels), data.shape[1] - 3))
         chans, comps = _channels_from_labels(labels, [data[:, 3 + i] for i in range(len(labels))])
         e_abs = data[:, 1] * factor
         occ = data[:, 2]
@@ -272,7 +273,7 @@ def read_dos_file(path, block: int | str = "last") -> list[DosData]:
         layouts = {3: [(0, 1, 2, spin)], 5: [(0, 1, 2, "alpha"), (0, 3, 4, "beta")],
                    6: [(0, 1, 2, "alpha"), (3, 4, 5, "beta")]}
         if data.shape[1] not in layouts:
-            raise DOSFileError(f"{path.name}: total DOS 应为 3/5/6 列，实际 {data.shape[1]} 列")
+            raise DOSFileError(tr("{0}: total DOS 应为 3/5/6 列，实际 {1} 列", path.name, data.shape[1]))
         out = []
         for ie, idn, io, sp in layouts[data.shape[1]]:
             mask = np.ones(len(data), bool) if curve else (data[:, idn] != 0) | (data[:, io] != 0)
@@ -285,7 +286,7 @@ def read_dos_file(path, block: int | str = "last") -> list[DosData]:
     # broadened PDOS curve
     labels = after
     if len(labels) != data.shape[1] - 1:
-        raise DOSFileError(f"{path.name}: 曲线表头列数 ({len(labels)}) 与数据列数 ({data.shape[1] - 1}) 不符")
+        raise DOSFileError(tr("{0}: 曲线表头列数 ({1}) 与数据列数 ({2}) 不符", path.name, len(labels), data.shape[1] - 1))
     cols = [data[:, 1 + i] / factor for i in range(len(labels))]
     chans, comps = _channels_from_labels(labels, cols)
     return [DosData(spin=spin, mode="curve", energy=data[:, 0] * factor, channels=chans,

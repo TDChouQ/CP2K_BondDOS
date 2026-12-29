@@ -18,6 +18,7 @@ from .api import (
     sanitize_json,
 )
 from .cp2k_input import read_calculation
+from .i18n import tr
 from .plotting import GRID, INK, PlotStyle, apply_rc, color
 from .session import SessionSettings
 
@@ -184,9 +185,9 @@ class Comparison:
         elif qkey == "icobi":
             attr, ylabel = "icobi", "ICOBI"
         elif qkey in ("length", "distance"):
-            attr, ylabel = "length", "键长 (Å)"
+            attr, ylabel = "length", tr("键长 (Å)")
         else:
-            raise ValueError(f"未知的比较量: {quantity!r}（可选 minus_icohp | icoop | icobi | length）")
+            raise ValueError(tr("未知的比较量: {0!r}（可选 minus_icohp | icoop | icobi | length）", quantity))
 
         nc = max(1, len(self.case_labels))
         fs = style.font_size
@@ -322,7 +323,7 @@ def load_case(path: str | Path, label: str | None = None, dmin: float | None = N
     notes = list(calc["notes"]) + ([] if minimal is None else list(minimal["notes"]))
     failed = [c.name for c in sysm.checks if not c.ok]
     if failed:
-        notes.append("数据检查未通过：" + "、".join(failed))
+        notes.append(tr("数据检查未通过：") + tr("、").join(failed))
 
     case_label = label or (resolved.input_path.name if resolved.input_path.is_dir() else resolved.input_path.stem)
     return Case(
@@ -372,31 +373,31 @@ def _method_warnings(cases: list[Case]) -> list[str]:
     warns: list[str] = []
 
     if len({c.mode for c in cases}) > 1:
-        warns.append("计算方式不同：Γ 点算例的键是全部周期镜像之和（PAIR），k 点算例是单根键（IMAGE），数值不能直接比：" +
-                     "，".join(f"{c.label}={'Γ 点' if c.mode == 'gamma' else 'k 点'}" for c in cases))
+        warns.append(tr("计算方式不同：Γ 点算例的键是全部周期镜像之和（PAIR），k 点算例是单根键（IMAGE），数值不能直接比：") +
+                     tr("，").join(f"{c.label}={tr('Γ 点') if c.mode == 'gamma' else tr('k 点')}" for c in cases))
     bases = {c.basis for c in cases}
     if len(bases) > 1:
-        warns.append("表象不同：" + "，".join(f"{c.label}={c.basis}" for c in cases))
+        warns.append(tr("表象不同：") + tr("，").join(f"{c.label}={c.basis}" for c in cases))
 
     ranges = {(round(c.dmin, 3), round(c.dmax, 3)) for c in cases}
     if len(ranges) > 1:
-        warns.append("搜索键的距离范围不同：" + "，".join(f"{c.label}={c.dmin:g}–{c.dmax:g} Å" for c in cases))
+        warns.append(tr("搜索键的距离范围不同：") + tr("，").join(f"{c.label}={c.dmin:g}–{c.dmax:g} Å" for c in cases))
 
     gauges = {c.cohp_gauge for c in cases if c.basis == "ao"}
     if len(gauges) > 1:
-        warns.append("AO 表象的 COHP 规范不同：" + "，".join(f"{c.label}={c.cohp_gauge}" for c in cases))
+        warns.append(tr("AO 表象的 COHP 规范不同：") + tr("，").join(f"{c.label}={c.cohp_gauge}" for c in cases))
 
     spins = {c.nspins for c in cases}
     if len(spins) > 1:
         tag = {1: "RKS", 2: "UKS"}
-        warns.append("自旋极化设置不同：" + "，".join(f"{c.label}={tag.get(c.nspins, str(c.nspins))}" for c in cases))
+        warns.append(tr("自旋极化设置不同：") + tr("，").join(f"{c.label}={tag.get(c.nspins, str(c.nspins))}" for c in cases))
 
     pers = {c.periodic for c in cases}
     if len(pers) > 1:
-        desc = "，".join(
+        desc = tr("，").join(
             f"{c.label}={''.join(a for a, p in zip('XYZ', c.periodic) if p) or 'NONE'}" for c in cases
         )
-        warns.append("周期边界条件不同：" + desc)
+        warns.append(tr("周期边界条件不同：") + desc)
 
     # k spacing check along periodic axes (difference > 20%).
     for ax, name in enumerate("abc"):
@@ -407,35 +408,35 @@ def _method_warnings(cases: list[Case]) -> list[str]:
             hi = max(nums)
             if lo > 0 and (hi - lo) / lo > 0.20:
                 warns.append(
-                    f"k 网格密度差异超过 20%（{name} 方向间距 1/Å）："
-                    + "，".join(f"{lbl}={v:.3f}" for lbl, v in sp_vals)
+                    tr("k 网格密度差异超过 20%（{0} 方向间距 1/Å）：", name)
+                    + tr("，").join(f"{lbl}={v:.3f}" for lbl, v in sp_vals)
                 )
 
     def show(v):
         if isinstance(v, dict):
-            return "；".join(f"{k}: {'/'.join(x) if isinstance(x, list) else x}" for k, x in sorted(v.items())) or "无"
-        return "无" if v is None else str(v)
+            return tr("；").join(f"{k}: {'/'.join(x) if isinstance(x, list) else x}" for k, x in sorted(v.items())) or tr("无")
+        return tr("无") if v is None else str(v)
 
     known = [c for c in cases if c.calculation.get("files")]
     if len(known) < len(cases):
-        warns.append("没有找到 CP2K 输入或输出文件，无法核对泛函、+U、截断能和赝势：" +
-                     "，".join(c.label for c in cases if c not in known))
-    for key, name in (("functional", "泛函"), ("vdw", "色散校正"), ("plus_u", "DFT+U"), ("cutoff_Ry", "截断能 (Ry)"),
-                      ("smearing_K", "展宽温度 (K)")):
+        warns.append(tr("没有找到 CP2K 输入或输出文件，无法核对泛函、+U、截断能和赝势：") +
+                     tr("，").join(c.label for c in cases if c not in known))
+    for key, name in (("functional", tr("泛函")), ("vdw", tr("色散校正")), ("plus_u", "DFT+U"), ("cutoff_Ry", tr("截断能 (Ry)")),
+                      ("smearing_K", tr("展宽温度 (K)"))):
         vals = [show(c.calculation.get(key)) for c in known]
         if len(set(vals)) > 1:
-            warns.append(f"{name}{'' if name[-1] > '~' else ' '}不同：" + "，".join(f"{c.label}={v}" for c, v in zip(known, vals)))
-    for key, name in (("potential", "赝势"), ("basis", "基组")):
+            warns.append(tr("{0}{1}不同：", name, '' if name[-1] > '~' else ' ') + tr("，").join(f"{c.label}={v}" for c, v in zip(known, vals)))
+    for key, name in (("potential", tr("赝势")), ("basis", tr("基组"))):
         for el in sorted({e for c in known for e in c.calculation[key]}):
             vals = [(c.label, "/".join(c.calculation[key][el])) for c in known if el in c.calculation[key]]
             if len({v for _, v in vals}) > 1:
-                warns.append(f"{el} 的{name}不同：" + "，".join(f"{lab}={v}" for lab, v in vals))
+                warns.append(tr("{0} 的{1}不同：", el, name) + tr("，").join(f"{lab}={v}" for lab, v in vals))
 
     shared_els = sorted({el for c in cases for el in c.ao_per_element})
     for el in shared_els:
         counts = [(c.label, c.ao_per_element[el]) for c in cases if el in c.ao_per_element]
         if len({n for _, n in counts}) > 1:
-            warns.append(f"元素 {el} 的 AO 数量不同：" + "，".join(f"{lbl}={n}" for lbl, n in counts))
+            warns.append(tr("元素 {0} 的 AO 数量不同：", el) + tr("，").join(f"{lbl}={n}" for lbl, n in counts))
 
     return warns
 
@@ -443,7 +444,7 @@ def _method_warnings(cases: list[Case]) -> list[str]:
 def compare_cases(cases: list[Case], bin_width: float = 0.05) -> Comparison:
     """Group bonds by element pair and distance shell, then compare statistics to the first case."""
     if bin_width < 0:
-        raise ValueError(f"bin_width 不能为负数: {bin_width}")
+        raise ValueError(tr("bin_width 不能为负数: {0}", bin_width))
     labels = [c.label for c in cases]
     warns = _method_warnings(cases)
 
@@ -457,8 +458,8 @@ def compare_cases(cases: list[Case], bin_width: float = 0.05) -> Comparison:
         counts = [len(s) for s in shells_per_case]
         if len({n for n in counts if n}) > 1:
             warns.append(
-                f"元素对 {pair} 在各算例中的键长壳层数不同："
-                + "，".join(f"{c.label}={n}" for c, n in zip(cases, counts))
+                tr("元素对 {0} 在各算例中的键长壳层数不同：", pair)
+                + tr("，").join(f"{c.label}={n}" for c, n in zip(cases, counts))
             )
         max_shells = max(counts, default=0)
         for si in range(max_shells):
@@ -491,7 +492,7 @@ def compare_paths(paths, labels=None, dmin=None, dmax=None, elements=None, setti
     """Load the calculations one after the other and compare them; the first one fixes the distance range."""
     paths = list(paths)
     if labels and len(labels) != len(paths):
-        raise ValueError(f"名称有 {len(labels)} 个，算例有 {len(paths)} 个，数目要相同")
+        raise ValueError(tr("名称有 {0} 个，算例有 {1} 个，数目要相同", len(labels), len(paths)))
     if not labels:
         names = [Path(p).resolve().name if Path(p).is_dir() else Path(p).resolve().parent.name for p in paths]
         full = [Path(p).resolve() if Path(p).is_dir() else Path(p).resolve().parent for p in paths]
@@ -499,9 +500,9 @@ def compare_paths(paths, labels=None, dmin=None, dmax=None, elements=None, setti
     cases = []
     for i, (p, lab) in enumerate(zip(paths, labels)):
         if progress:
-            progress(i / len(paths), f"读取 {lab}")
+            progress(i / len(paths), tr("读取 {0}", lab))
         cases.append(load_case(p, lab, dmin, dmax, elements, settings, periodic))
         dmin, dmax = cases[0].dmin, cases[0].dmax
     if progress:
-        progress(1.0, "完成")
+        progress(1.0, tr("完成"))
     return compare_cases(cases, bin_width)

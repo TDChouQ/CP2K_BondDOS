@@ -11,7 +11,9 @@ from pathlib import Path
 import numpy as np
 
 from .constants import HARTREE_EV
-from .mokp import MOKPData, read_mokp, find_ks_sets, read_csr, MOKPError, diagnose_ks_folder
+from .i18n import said, tr
+from .mokp import (NO_KS, NO_KS_REBUILT, NO_OVERLAP, MOKPData, MOKPError, MOKPNotFound, SeveralKSSets,
+                   diagnose_ks_folder, find_ks_sets, read_csr, read_mokp)
 
 
 # ------------------------------------------------------------------ mesh
@@ -45,24 +47,24 @@ def infer_mesh(kpoints: np.ndarray, weights: np.ndarray, tol=1e-5) -> MeshInfo:
         if n > 1:
             steps = np.diff(np.array(uniq + [uniq[0] + 1.0]))
             if np.max(np.abs(steps - 1.0 / n)) > 10 * tol:
-                msgs.append(f"第 {ax + 1} 方向 k 点不是等间距网格")
+                msgs.append(tr("第 {0} 方向 k 点不是等间距网格", ax + 1))
     nk = len(k)
     full = (mesh[0] * mesh[1] * mesh[2] == nk)
     if not full:
-        msgs.append(f"k 点数 {nk} ≠ 网格 {mesh[0]}×{mesh[1]}×{mesh[2]}：可能使用了对称性约化（需要 FULL_GRID T, SYMMETRY F）")
+        msgs.append(tr("k 点数 {0} ≠ 网格 {1}×{2}×{3}：可能使用了对称性约化（需要 FULL_GRID T, SYMMETRY F）", nk, mesh[0], mesh[1], mesh[2]))
     else:
         keys = set(tuple(np.round(row * np.array(mesh) - np.array(shift)).astype(int) % np.array(mesh)) for row in k)
         if len(keys) != nk:
             full = False
-            msgs.append("k 点有重复或不在规则网格上")
+            msgs.append(tr("k 点有重复或不在规则网格上"))
     eq = bool(np.allclose(weights, weights.mean(), rtol=1e-6, atol=1e-10))
     if not eq:
-        msgs.append("k 点权重不相等：网格经过了对称性约化，周期镜像（IMAGE）分析不可用")
+        msgs.append(tr("k 点权重不相等：网格经过了对称性约化，周期镜像（IMAGE）分析不可用"))
     if abs(weights.sum() - 1.0) > 1e-6:
-        msgs.append(f"k 点权重之和为 {weights.sum():.8f}（应为 1）")
+        msgs.append(tr("k 点权重之和为 {0:.8f}（应为 1）", weights.sum()))
     if full and eq and any(abs(sh) > 1e-4 for sh, n in zip(shift, mesh) if n > 1):
-        msgs.append("k 网格不含 Γ 点（偶数 Monkhorst–Pack 网格）：在 fcc、六方等晶格中这种网格会破坏点群对称性，"
-                    "对称等价的键可能得到略有不同的结果；需要严格等价时请用奇数网格，或在 &KPOINTS 中加 GAMMA_CENTERED T")
+        msgs.append(tr("k 网格不含 Γ 点（偶数 Monkhorst–Pack 网格）：在 fcc、六方等晶格中这种网格会破坏点群对称性，"
+                    "对称等价的键可能得到略有不同的结果；需要严格等价时请用奇数网格，或在 &KPOINTS 中加 GAMMA_CENTERED T"))
     return MeshInfo(tuple(mesh), tuple(shift), full and eq, eq, msgs)
 
 
@@ -194,7 +196,7 @@ class Structure:
                 break
             dmax *= 2
             if dmax > 1e4:
-                raise ValueError("找不到最近镜像")
+                raise ValueError(tr("找不到最近镜像"))
         dmin = im[0][1]
         # make sure no shorter image exists beyond the search box
         im = [(R, d) for R, d in self.images(a, b, dmin + 1e-3) if not (a == b and R == (0, 0, 0))]
@@ -279,17 +281,17 @@ class KSystem:
                 C = mokp.coeff[(k, 0)]
                 Sk = np.linalg.inv(C @ C.conj().T)
                 mokp.overlap[k] = 0.5 * (Sk + Sk.conj().T)
-            self.warnings = [w for w in self.warnings if "没有 S(k)" not in w]
-            self.warnings.append("MO_KP 没有导出 S(k)（AO_EXPORT_TYPE 为默认的 GTO_BASIS）；因为 NMO = NAO，已由 S = (C·C†)⁻¹ "
-                                 "重建。以后请直接写 AO_EXPORT_TYPE OVERLAP_MATRIX")
+            self.warnings = [w for w in self.warnings if not said(w, NO_OVERLAP)]
+            self.warnings.append(tr("MO_KP 没有导出 S(k)（AO_EXPORT_TYPE 为默认的 GTO_BASIS）；因为 NMO = NAO，已由 S = (C·C†)⁻¹ "
+                                 "重建。以后请直接写 AO_EXPORT_TYPE OVERLAP_MATRIX"))
         if ks_files:
             need = [(s, k) for s in range(self.ns) for k in range(self.nk)]
             missing = [(s + 1, k + 1) for s, k in need if (s, k) not in ks_files]
             if missing:
-                raise MOKPError(f"KS 文件缺少 (spin,k): {missing[:6]}{' ...' if len(missing) > 6 else ''}")
+                raise MOKPError(tr("KS 文件缺少 (spin,k): {0}{1}", missing[:6], ' ...' if len(missing) > 6 else ''))
             for i, (s, k) in enumerate(need):
                 if progress:
-                    progress(i / len(need), f"读取 KS 矩阵 {i + 1}/{len(need)}")
+                    progress(i / len(need), tr("读取 KS 矩阵 {0}/{1}", i + 1, len(need)))
                 self.H[(k, s)] = read_csr(ks_files[(s, k)], self.nao, triangle)
             self.h_source = "KS_CSR_WRITE"
         elif self.nmo == self.nao and mokp.has_overlap:
@@ -300,23 +302,23 @@ class KSystem:
                     SC = S @ C
                     self.H[(k, s)] = (SC * mokp.eig[(k, s)][None, :]) @ SC.conj().T
             self.h_source = "reconstructed (S C ε C† S)"
-            self.warnings.append("未提供 KS 文件，H(k) 由 S·C·ε·C†·S 重建（仅当 NMO=NAO 时严格成立）")
+            self.warnings.append(tr(NO_KS_REBUILT))
         else:
-            self.warnings.append("未提供 KS_CSR 文件且 NMO<NAO：COHP 不可用（COOP/COBI/电荷/PDOS 仍可计算）")
+            self.warnings.append(tr(NO_KS))
         if self.nk > 1 and not self.mesh.full:
             # time-reversal reduced mesh (CP2K default FULL_GRID F / SYMMETRY F): rebuild the −k half
             d2, H2, nadd = unfold_time_reversal(mokp, self.H)
             mesh2 = infer_mesh(d2.kpoints, d2.weights) if nadd else None
             if mesh2 is not None and mesh2.full:
                 self.warnings.append(
-                    f"k 网格经时间反演约化（{self.nk} 个 k 点），已用 H(−k)=H(k)*、C(−k)=C(k)* 自动展开为完整网格 "
-                    f"{'×'.join(str(x) for x in mesh2.mesh)}（{d2.nkp} 个 k 点）")
+                    tr("k 网格经时间反演约化（{0} 个 k 点），已用 H(−k)=H(k)*、C(−k)=C(k)* 自动展开为完整网格 "
+                    "{1}（{2} 个 k 点）", self.nk, '×'.join(str(x) for x in mesh2.mesh), d2.nkp))
                 self.d, self.H, self.mesh = d2, H2, mesh2
                 self.nk, self.kpts, self.wts = d2.nkp, d2.kpoints, d2.weights
         if self.structure.ambiguous:
-            self.warnings.append("有原子分数坐标恰好位于 ±0.5 边界附近，CP2K 内部回卷方向可能不确定："
+            self.warnings.append(tr("有原子分数坐标恰好位于 ±0.5 边界附近，CP2K 内部回卷方向可能不确定：")
                                  + ", ".join(f"{self.structure.label(i)}({'abc'[ax]})" for i, ax in self.structure.ambiguous[:8])
-                                 + "。周期镜像标签已自动检验（见报告），如仍有疑问可将整体结构平移 0.01 Å 重算")
+                                 + tr("。周期镜像标签已自动检验（见报告），如仍有疑问可将整体结构平移 0.01 Å 重算"))
 
     # ---- basic accessors
     @property
@@ -349,7 +351,7 @@ class KSystem:
             S = 0.5 * (S + S.conj().T)
             w, U = np.linalg.eigh(S)
             if w.min() <= 0:
-                raise MOKPError(f"k 点 {k + 1} 的重叠矩阵不是正定的 (最小本征值 {w.min():.3e})")
+                raise MOKPError(tr("k 点 {0} 的重叠矩阵不是正定的 (最小本征值 {1:.3e})", k + 1, w.min()))
             sh = (U * np.sqrt(w)) @ U.conj().T
             sih = (U / np.sqrt(w)) @ U.conj().T
             self._lowdin[k] = (sh, sih, w.min(), w.max())
@@ -420,19 +422,19 @@ class KSystem:
         vbm, cbm, partial = self.band_edges()
         mode = (mode or "auto").lower()
         if mode == "manual":
-            return float(value), "手动指定"
+            return float(value), tr("手动指定")
         if mode == "fermi" or (mode == "auto" and partial):
-            note = "由占据数估计的费米能 (f=1/2)"
+            note = tr("由占据数估计的费米能 (f=1/2)")
             if self.ns == 2:
                 ef = [self.fermi_estimate(s) for s in range(self.ns)]
                 if abs(ef[0] - ef[1]) > 0.02:
-                    note += f"；两个自旋通道的费米能不同 (α {ef[0]:.3f}, β {ef[1]:.3f} eV，固定磁矩计算)，取较高者"
+                    note += tr("；两个自旋通道的费米能不同 (α {0:.3f}, β {1:.3f} eV，固定磁矩计算)，取较高者", ef[0], ef[1])
             return self.fermi_estimate(), note
         if mode == "midgap" and vbm is not None and cbm is not None:
-            return 0.5 * (vbm + cbm), "带隙中点"
+            return 0.5 * (vbm + cbm), tr("带隙中点")
         if vbm is not None:
-            return vbm, "最高占据态 (HOCO/VBM)"
-        return self.fermi_estimate(), "费米能估计"
+            return vbm, tr("最高占据态 (HOCO/VBM)")
+        return self.fermi_estimate(), tr("费米能估计")
 
     # ---- validation
     def validate(self, progress=None, electrons=None):
@@ -444,7 +446,7 @@ class KSystem:
         band_energy = 0.0
         for k in range(self.nk):
             if progress:
-                progress(k / self.nk, f"数据检查 k {k + 1}/{self.nk}")
+                progress(k / self.nk, tr("数据检查 k {0}/{1}", k + 1, self.nk))
             if self.has_S:
                 S = self.S(k)
                 max_herm = max(max_herm, float(np.max(np.abs(S - S.conj().T))))
@@ -468,33 +470,33 @@ class KSystem:
                         Pk = (C * f[None, :]) @ C.conj().T
                         trace_diff += self.wts[k] * float(np.real(np.trace(Pk @ Hk)) - np.dot(f, e)) * HARTREE_EV
         if self.has_S:
-            checks.append(CheckResult("S(k) 厄米性 max|S−S†|", max_herm, max_herm < 1e-6))
-            checks.append(CheckResult("S(k) 最小本征值", min_seig, min_seig > 1e-10,
-                                      "接近 0 表示基组近线性相关，Löwdin 结果需谨慎"))
-            checks.append(CheckResult("S(k) 条件数", max_cond, max_cond < 1e10))
-            checks.append(CheckResult("MO 归一化 max|C†SC−I|", max_norm, max_norm < 1e-4,
-                                      "偏大时检查 MO_KP 的 NDIGITS（建议 14）"))
+            checks.append(CheckResult(tr("S(k) 厄米性 max|S−S†|"), max_herm, max_herm < 1e-6))
+            checks.append(CheckResult(tr("S(k) 最小本征值"), min_seig, min_seig > 1e-10,
+                                      tr("接近 0 表示基组近线性相关，Löwdin 结果需谨慎")))
+            checks.append(CheckResult(tr("S(k) 条件数"), max_cond, max_cond < 1e10))
+            checks.append(CheckResult(tr("MO 归一化 max|C†SC−I|"), max_norm, max_norm < 1e-4,
+                                      tr("偏大时检查 MO_KP 的 NDIGITS（建议 14）")))
         if self.h_source == "KS_CSR_WRITE":
-            checks.append(CheckResult("广义本征方程 max|HC−SCε|/max|ε| (Ha)", max_res, max_res < 1e-4,
-                                      "偏大说明 KS 文件与 MO_KP 不是同一电子步/同一 k 点顺序"))
+            checks.append(CheckResult(tr("广义本征方程 max|HC−SCε|/max|ε| (Ha)"), max_res, max_res < 1e-4,
+                                      tr("偏大说明 KS 文件与 MO_KP 不是同一电子步/同一 k 点顺序")))
             checks.append(CheckResult("Tr(PH) − Σwfε (eV)", trace_diff, abs(trace_diff) < 1e-3))
         nel = self.d.electrons()
         ok = True if electrons is None else abs(nel - electrons) < 1e-4
-        checks.append(CheckResult("电子数 Σ w·f", nel, ok, "" if electrons is None else f"期望 {electrons}"))
+        checks.append(CheckResult(tr("电子数 Σ w·f"), nel, ok, "" if electrons is None else tr("期望 {0}", electrons)))
         # last exported MO must be (almost) empty
         last_occ = max(float(self.occ(k, s)[-1]) for k in range(self.nk) for s in range(self.ns))
         # with NMO = NAO every orbital is exported, so nothing can be missing even if the last one is occupied
-        checks.append(CheckResult("最高导出轨道占据数", last_occ, last_occ < 1e-6 or self.nmo == self.nao,
-                                  "过大说明 ADDED_MOS 太少，可能遗漏占据态"))
+        checks.append(CheckResult(tr("最高导出轨道占据数"), last_occ, last_occ < 1e-6 or self.nmo == self.nao,
+                                  tr("过大说明 ADDED_MOS 太少，可能遗漏占据态")))
         if self.has_S and self.mesh.full and self.nk > 1:
             # S(R=0) onsite diagonal should be exactly 1 for normalized AOs; deviation = aliasing of images
             dev = self.onsite_alias_error()
-            checks.append(CheckResult("k 网格混叠指标 max|S̃_μμ(0)−1|", dev, dev < 1e-2,
-                                      "反映有限 k 网格把远处镜像折叠回来的程度；IMAGE 模式需要它足够小"))
+            checks.append(CheckResult(tr("k 网格混叠指标 max|S̃_μμ(0)−1|"), dev, dev < 1e-2,
+                                      tr("反映有限 k 网格把远处镜像折叠回来的程度；IMAGE 模式需要它足够小")))
         self.checks = checks
         self.band_energy = band_energy
         if progress:
-            progress(1.0, "检查完成")
+            progress(1.0, tr("检查完成"))
         return checks
 
     def onsite_alias_error(self):
@@ -513,17 +515,17 @@ class KSystem:
             r = r_wrap[ax]
             if not self.structure.periodic[ax]:
                 if r != 0:
-                    return "nonperiodic", [f"{'abc'[ax]} 方向非周期"]
+                    return "nonperiodic", [tr("{0} 方向非周期", 'abc'[ax])]
                 continue
             if n == 1:
                 status = "gamma"
-                notes.append(f"{'abc'[ax]} 方向只有 1 个 k 点：该方向所有周期镜像叠加在一起（表面/二维体系请把周期方向设为 XY 等）")
+                notes.append(tr("{0} 方向只有 1 个 k 点：该方向所有周期镜像叠加在一起（表面/二维体系请把周期方向设为 XY 等）", 'abc'[ax]))
                 continue
             if 2 * abs(r) > n:
-                return "aliased", [f"{'abc'[ax]} 方向 |R|={abs(r)} 超过网格 {n} 的一半"]
+                return "aliased", [tr("{0} 方向 |R|={1} 超过网格 {2} 的一半", 'abc'[ax], abs(r), n)]
             if 2 * abs(r) == n:
                 status = "nyquist" if status == "ok" else status
-                notes.append(f"{'abc'[ax]} 方向 R={r} 恰在 Nyquist 边界（R 与 −R 混叠）")
+                notes.append(tr("{0} 方向 R={1} 恰在 Nyquist 边界（R 与 −R 混叠）", 'abc'[ax], r))
         return status, notes
 
 
@@ -550,8 +552,8 @@ def load_system(mokp_path, ks_dir=None, ks_set=None, triangle="FULL", periodic="
         if progress:
             progress(0.6 * f, t)
     if not Path(mokp_path).is_file():
-        raise MOKPError(f"找不到 MO_KP 文件: {mokp_path}。CP2K 只有在输入中同时有 &KPOINTS（只算 Γ 点也要写 SCHEME GAMMA）"
-                        "和 &DFT/&PRINT/&MO_KP ON 时才会输出 .mokp；运行 `CP2K_BondDOS template` 可打印需要加入的输入段")
+        raise MOKPNotFound(tr("找不到 MO_KP 文件: {0}。CP2K 只有在输入中同时有 &KPOINTS（只算 Γ 点也要写 SCHEME GAMMA）"
+                           "和 &DFT/&PRINT/&MO_KP ON 时才会输出 .mokp；运行 `CP2K_BondDOS template` 可打印需要加入的输入段", mokp_path))
     data = read_mokp(mokp_path, progress=p_mokp)
     files = None
     hints = []
@@ -566,10 +568,10 @@ def load_system(mokp_path, ks_dir=None, ks_set=None, triangle="FULL", periodic="
                     if len(match) == 1:
                         ks_set = match[0]
                         if len(full) > 1:
-                            hints.append("KS 文件夹中有多组文件（例如结构优化每一步各写一组），已按 HC = SCε 自动选中与 "
-                                         f".mokp 匹配的一组: {ks_set}")
+                            hints.append(tr("KS 文件夹中有多组文件（例如结构优化每一步各写一组），已按 HC = SCε 自动选中与 "
+                                         ".mokp 匹配的一组: {0}", ks_set))
                     else:
-                        raise MOKPError("KS 文件夹中有多组文件，请选择一组: " + "; ".join(sets))
+                        raise SeveralKSSets(tr("KS 文件夹中有多组文件，请选择一组: ") + "; ".join(sets))
                 else:
                     ks_set = next(iter(sets))
             files = sets[ks_set]
@@ -587,7 +589,7 @@ def load_system(mokp_path, ks_dir=None, ks_set=None, triangle="FULL", periodic="
 def parse_atom_selection(text: str, natom: int, structure: Structure | None = None):
     """'1-4,7' or element symbols 'W,O' or 'all' -> sorted list of 1-based atom indices."""
     text = (text or "").strip()
-    if not text or text.lower() in ("all", "全部", "*"):
+    if not text or text.lower() in ("all", tr("全部"), "*"):
         return list(range(1, natom + 1))
     out = set()
     for tok in re.split(r"[,\s;，]+", text):
@@ -602,11 +604,11 @@ def parse_atom_selection(text: str, natom: int, structure: Structure | None = No
         elif structure is not None:
             hits = [i for i in range(1, natom + 1) if structure.symbol(i).lower() == tok.lower()]
             if not hits:
-                raise ValueError(f"未知的原子/元素: {tok}")
+                raise ValueError(tr("未知的原子/元素: {0}", tok))
             out.update(hits)
         else:
-            raise ValueError(f"无法解析原子选择: {tok}")
+            raise ValueError(tr("无法解析原子选择: {0}", tok))
     bad = [i for i in out if i < 1 or i > natom]
     if bad:
-        raise ValueError(f"原子编号超出范围 1..{natom}: {bad[:5]}")
+        raise ValueError(tr("原子编号超出范围 1..{0}: {1}", natom, bad[:5]))
     return sorted(out)

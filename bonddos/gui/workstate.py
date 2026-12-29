@@ -7,9 +7,10 @@ from pathlib import Path
 from PySide6.QtWidgets import QFileDialog
 
 from .. import __version__
+from ..i18n import N_, tr
 from . import common
 
-FILTER = "BondDOS 工作文件 (*.bonddos.json);;所有文件 (*)"
+FILTER = N_("BondDOS 工作文件 (*.bonddos.json);;所有文件 (*)")
 MAX_RECENT = 10
 
 
@@ -61,7 +62,7 @@ class WorkState:
         try:
             r = resolve_input(p, allow_dos_only=True)
         except CLIError as e:
-            common.error_box(w, "打不开", e.message + (f"\n\n{e.hint}" if e.hint else ""))
+            common.error_box(w, tr("打不开"), e.message + (f"\n\n{e.hint}" if e.hint else ""))
             return False
         common.remember_dir(p)
         if r.mode == "dos_only":
@@ -80,7 +81,7 @@ class WorkState:
         return True
 
     def pick_folder(self):
-        d = QFileDialog.getExistingDirectory(self.w, "打开算例文件夹", common.last_dir())
+        d = QFileDialog.getExistingDirectory(self.w, tr("打开算例文件夹"), common.last_dir())
         if d:
             self.open_path(d)
 
@@ -94,45 +95,59 @@ class WorkState:
                 "data": {"mode": "gamma", "folder": str(s.inputs.get("gamma_dir", ""))} if gamma else
                         {"mode": "kpoint", "mokp": w.loader.mokp_path, "ks_dir": w.loader.ks_dir},
                 "loaded": s.system is not None, "computed": bool(s.results),
+                "dos_files": list(dict.fromkeys(d.path for d in w.dos.project.data)),
                 "cohp": w.cohp.state(), "bands": w.bands.state(), "compare": w.compare.state()}
 
     def save(self):
-        p, _ = QFileDialog.getSaveFileName(self.w, "保存工作状态", str(Path(common.last_dir()) / "work.bonddos.json"), FILTER)
+        p, _ = QFileDialog.getSaveFileName(self.w, tr("保存工作状态"), str(Path(common.last_dir()) / "work.bonddos.json"), tr(FILTER))
         if not p:
             return
         try:
             Path(p).write_text(json.dumps(self.state(), ensure_ascii=False, indent=1), encoding="utf-8")
         except OSError as e:
-            common.error_box(self.w, "保存失败", str(e))
+            common.error_box(self.w, tr("保存失败"), str(e))
             return
         add_recent(p)
-        self.w.log(f"[工作状态] 已保存 {p}")
-        self.w.status("工作状态已保存（只记录文件位置和设置，不含计算结果）")
+        self.w.log(tr("[工作状态] 已保存 {0}", p))
+        self.w.status(tr("工作状态已保存（只记录文件位置和设置，不含计算结果）"))
 
     def pick_state(self):
-        p, _ = QFileDialog.getOpenFileName(self.w, "打开工作状态", common.last_dir(), FILTER)
+        p, _ = QFileDialog.getOpenFileName(self.w, tr("打开工作状态"), common.last_dir(), tr(FILTER))
         if p:
             self.load(p)
 
     def load(self, path):
-        """Restore the settings, read the data again and repeat the calculation if there was one."""
         w = self.w
         try:
             s = json.loads(Path(path).read_text(encoding="utf-8-sig"))
             if s.get("kind") != "work state":
-                raise ValueError("不是 BondDOS 的工作文件")
+                raise ValueError(tr("不是 BondDOS 的工作文件"))
+        except (OSError, ValueError, AttributeError) as e:
+            common.error_box(w, tr("打不开工作文件"), str(e))
+            return False
+        if not self.restore(s):
+            return False
+        add_recent(path)
+        w.log(tr("[工作状态] 已打开 {0}", path))
+        return True
+
+    def restore(self, s):
+        """Restore the settings, read the data again and repeat the calculation if there was one."""
+        w = self.w
+        try:
             d = s["data"]
+            files = [f for f in s.get("dos_files", []) if Path(f).is_file()]
+            if files:
+                w.dos._add(files)
             w.cohp.set_state(s["cohp"])
             w.compare.set_state(s["compare"])
             w.bands.set_state(s.get("bands", {}))
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-            common.error_box(w, "打不开工作文件", str(e))
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            common.error_box(w, tr("打不开工作文件"), str(e))
             return False
-        add_recent(path)
-        w.log(f"[工作状态] 已打开 {path}")
         src = Path(d.get("folder") if d.get("mode") == "gamma" else d.get("mokp") or "")
         if s.get("loaded") and not src.exists():
-            common.error_box(w, "找不到数据", f"工作文件记录的数据不在原来的位置：\n{src}\n设置已恢复，请重新选择数据。")
+            common.error_box(w, tr("找不到数据"), tr("工作文件记录的数据不在原来的位置：\n{0}\n设置已恢复，请重新选择数据。", src))
         elif s.get("loaded"):
             w.cohp.run_after_load = bool(s.get("computed"))
             if d["mode"] == "gamma":

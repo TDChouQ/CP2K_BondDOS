@@ -100,9 +100,16 @@ def _limits(ax, st, vertical):
             ax.set_ylim(st.ymin, st.ymax)
 
 
+def clear(fig):
+    """Empty figure with the default margins: tight_layout starts from the margins it finds."""
+    from matplotlib import rcParams
+    fig.clear()
+    fig.subplots_adjust(**{k: rcParams[f"figure.subplot.{k}"] for k in ("left", "right", "bottom", "top", "wspace", "hspace")})
+
+
 def draw_lines(fig, series, st: PlotStyle, ylabel="DOS (states/eV)", fermi=0.0):
     """series: list of dicts {label, x, y, spin, color_key}. Beta spin drawn negative if mirror_beta."""
-    fig.clear()
+    clear(fig)
     ax = fig.add_subplot(111)
     _style_axes(ax, st)
     keys = []
@@ -163,7 +170,7 @@ def draw_cohp(fig, curves, cumul, st: PlotStyle, quantity="COHP", negate=True, s
 
     The integrated curve goes into its own panel (never a second y scale on the same axes).
     """
-    fig.clear()
+    clear(fig)
     sign = -1.0 if (negate and quantity == "COHP") else 1.0
     qlab = ("−" if sign < 0 else "") + quantity
     n = 2 if (show_integral and cumul) else 1
@@ -198,10 +205,10 @@ def draw_cohp(fig, curves, cumul, st: PlotStyle, quantity="COHP", negate=True, s
             # annotate which side is bonding
             bonding_positive = (sign < 0) or quantity in ("COOP", "COBI")
             txt_b, txt_a = ("bonding", "antibonding") if bonding_positive else ("antibonding", "bonding")
-            if st.vertical:
-                ax.text(0.98, 0.02, txt_b + " →", transform=ax.transAxes, ha="right", va="bottom",
+            if st.vertical:                    # above the axes, where no curve or legend can cover them
+                ax.text(1.0, 1.01, txt_b + " →", transform=ax.transAxes, ha="right", va="bottom",
                         fontsize=st.font_size * 0.75, color=MUTED)
-                ax.text(0.02, 0.02, "← " + txt_a, transform=ax.transAxes, ha="left", va="bottom",
+                ax.text(0.0, 1.01, "← " + txt_a, transform=ax.transAxes, ha="left", va="bottom",
                         fontsize=st.font_size * 0.75, color=MUTED)
             else:
                 ax.text(0.01, 0.97, "↑ " + txt_b, transform=ax.transAxes, ha="left", va="top",

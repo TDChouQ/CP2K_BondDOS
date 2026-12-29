@@ -5,6 +5,7 @@ Comments are on their own lines on purpose: CP2K takes the rest of a FILENAME li
 (an inline "! comment" there ends up in the file name).  The same text is kept in ``examples/cp2k_input/bonddos_print.inc`` (PRINT_BLOCK only).
 """
 from __future__ import annotations
+from .i18n import tr
 
 # goes inside  &FORCE_EVAL / &DFT / &PRINT   (file can be used with:  @INCLUDE 'bonddos_print.inc')
 PRINT_BLOCK = """\
@@ -191,7 +192,7 @@ def cp2k_template_gamma(uks=False, smear=False, dos=True) -> str:
         "    &END PRINT",
         "  &END DFT",
         "",
-        "! After the run open the calculation folder in BondDOS -> 'Γ 点模式（无 k 点）'",
+        tr("! After the run open the calculation folder in BondDOS -> 'Γ 点模式（无 k 点）'"),
         "!   (needs: *-S_SPIN_1-1_0.csr, *-KS_SPIN_*-1_0.csr, *.MOLog, .inp/.restart/.xyz, optional .out)",
     ]
     return "\n".join(o) + "\n"

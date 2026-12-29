@@ -14,6 +14,7 @@ import urllib.parse
 import urllib.request
 
 from . import __version__
+from .i18n import tr
 
 REPO = "TDChouQ/CP2K_BondDOS"
 RELEASES_PAGE = f"https://github.com/{REPO}/releases"
@@ -74,15 +75,15 @@ def safe_repo_url(url: str | None, fallback: str | None) -> str | None:
 def _short_error_reason(exc: BaseException) -> str:
     if isinstance(exc, urllib.error.HTTPError):
         if exc.code == 403:
-            return "GitHub 访问频率受限"
+            return tr("GitHub 访问频率受限")
         if exc.code == 404:
-            return "未找到已发布的版本"
-        return f"GitHub 返回 HTTP {exc.code}"
+            return tr("未找到已发布的版本")
+        return tr("GitHub 返回 HTTP {0}", exc.code)
     if isinstance(exc, (socket.timeout, TimeoutError)):
-        return "连接 GitHub 超时"
+        return tr("连接 GitHub 超时")
     if isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, (socket.timeout, TimeoutError)):
-        return "连接 GitHub 超时"
-    return "无法连接 GitHub 获取更新信息"
+        return tr("连接 GitHub 超时")
+    return tr("无法连接 GitHub 获取更新信息")
 
 
 def _fetch_api(timeout: float) -> ReleaseInfo | None:

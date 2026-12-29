@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, Q
                                QPlainTextEdit, QCheckBox, QFileDialog, QTabWidget)
 
 from ..dosanalysis import Series, DosProject, write_series_csv, write_stats_csv
+from ..i18n import N_, tr
 from ..kspace import parse_atom_selection
 from ..plotting import draw_lines
 from ..population import PDOSGroup, gross_populations
@@ -16,7 +17,7 @@ from .common import (PlotPanel, Worker, combo, make_table, set_row, fit_table_co
                      plot_table_splitter, side_panel, set_role, last_dir, remember_dir, error_box, dspin)
 from .loader import DataLoader, LoaderBar
 
-RES = [("总和", "total"), ("s/p/d/f", "l"), ("磁量子数 (px, dxy…)", "lm"), ("基组壳层", "shell")]
+RES = [(N_("总和"), "total"), ("s/p/d/f", "l"), (N_("磁量子数 (px, dxy…)"), "lm"), (N_("基组壳层"), "shell")]
 METHODS = [("Mulliken", "mulliken"), ("Löwdin", "lowdin")]
 
 
@@ -34,31 +35,31 @@ class PopPage(QWidget):
         self.loader_bar = LoaderBar(loader, auto_detect_ks=False)
 
         self.groups = QPlainTextEdit()
-        self.groups.setPlaceholderText("每行一组：名称: 原子选择\n例如\nW: W\nO_桥: 3,5,7-9\nFe1: 1")
+        self.groups.setPlaceholderText(tr("每行一组：名称: 原子选择\n例如\nW: W\nO_桥: 3,5,7-9\nFe1: 1"))
         self.groups.setMaximumHeight(130)
-        b_each = QPushButton("每种元素一组")
+        b_each = QPushButton(tr("每种元素一组"))
         b_each.clicked.connect(self.fill_elements)
-        b_pick = QPushButton("在结构图中点选…")
+        b_pick = QPushButton(tr("在结构图中点选…"))
         b_pick.clicked.connect(self.pick_in_structure.emit)
         self.res = combo(RES, 1)
         self.method = combo(METHODS)
-        self.tdos = QCheckBox("同时绘制总 DOS")
+        self.tdos = QCheckBox(tr("同时绘制总 DOS"))
         self.tdos.setChecked(True)
-        self.occ = QCheckBox("按占据数加权（电子/eV）")
-        self.mirror = QCheckBox("β 自旋向下镜像")
+        self.occ = QCheckBox(tr("按占据数加权（电子/eV）"))
+        self.mirror = QCheckBox(tr("β 自旋向下镜像"))
         self.mirror.setChecked(True)
         self.smin = dspin(-10, -500, 500, 1, 2, " eV")
         self.smax = dspin(0, -500, 500, 1, 2, " eV")
-        self.b_pdos = QPushButton("计算原子 PDOS")
+        self.b_pdos = QPushButton(tr("计算原子 PDOS"))
         self.b_pdos.setObjectName("primary")
         self.b_pdos.clicked.connect(self.run_pdos)
-        self.b_charge = QPushButton("计算电荷与布居")
+        self.b_charge = QPushButton(tr("计算电荷与布居"))
         self.b_charge.clicked.connect(self.run_charges)
-        b_csv = QPushButton("导出 PDOS CSV…")
+        b_csv = QPushButton(tr("导出 PDOS CSV…"))
         b_csv.clicked.connect(self.export_pdos)
-        b_stat = QPushButton("导出统计 CSV…")
+        b_stat = QPushButton(tr("导出统计 CSV…"))
         b_stat.clicked.connect(self.export_stats)
-        b_chg = QPushButton("导出电荷 CSV…")
+        b_chg = QPushButton(tr("导出电荷 CSV…"))
         b_chg.clicked.connect(self.export_charges)
 
         gl = QVBoxLayout()
@@ -67,12 +68,12 @@ class PopPage(QWidget):
         gh.addWidget(b_each)
         gh.addWidget(b_pick)
         gl.addLayout(gh)
-        gl.addLayout(form(("轨道分解", self.res), ("投影方法", self.method), ("统计能区", [self.smin, "~", self.smax])))
+        gl.addLayout(form((tr("轨道分解"), self.res), (tr("投影方法"), self.method), (tr("统计能区"), [self.smin, "~", self.smax])))
         for w in (self.tdos, self.occ, self.mirror):
             gl.addWidget(w)
         gl.addWidget(self.b_pdos)
-        note = QLabel("在顶部读取 .mokp 即可计算（无需 KS 矩阵）。能量网格、展宽和能量零点沿用“k 点成键”页的设置。"
-                      "原子分辨 PDOS 直接由 MO_KP 的系数与 S(k) 投影得到，无需在 CP2K 中拆成单独 KIND。")
+        note = QLabel(tr("在顶部读取 .mokp 即可计算（无需 KS 矩阵）。能量网格、展宽和能量零点沿用“k 点成键”页的设置。"
+                      "原子分辨 PDOS 直接由 MO_KP 的系数与 S(k) 投影得到，无需在 CP2K 中拆成单独 KIND。"))
         note.setWordWrap(True)
         set_role(note, "hint")
         gl.addWidget(note)
@@ -90,24 +91,24 @@ class PopPage(QWidget):
         ll = QVBoxLayout(left)
         ll.setContentsMargins(0, 0, 4, 0)
         ll.setSpacing(12)
-        ll.addWidget(group("原子 / 轨道分辨 PDOS（k 点）", gl))
-        ll.addWidget(group("电荷与布居", cl))
+        ll.addWidget(group(tr("原子 / 轨道分辨 PDOS（k 点）"), gl))
+        ll.addWidget(group(tr("电荷与布居"), cl))
         ll.addWidget(card(layout=exp_row, margins=(16, 12, 16, 12), spacing=8))
         ll.addStretch(1)
         scroll = side_panel(left, min_width=360, max_width=400)
 
-        self.plot = PlotPanel(hint="读取 .mokp 并点击左侧「计算原子 PDOS」")
+        self.plot = PlotPanel(hint=tr("读取 .mokp 并点击左侧「计算原子 PDOS」"))
         self.plot.redraw_cb = self.redraw
-        self.stats = make_table(["名称", "通道", "自旋", "积分", "中心 ε (eV)", "宽度", "偏度", "峰度", "填充率",
-                                 "E≤0 中心", "上边缘 (eV)"], stretch_last=False)
-        self.charges = make_table(["原子", "元素", "Z_eff", "Mulliken 布居", "Mulliken 电荷", "Löwdin 布居",
-                                   "Löwdin 电荷", "Mulliken 磁矩", "Löwdin 磁矩"], stretch_last=False)
-        self.gross = make_table(["原子", "元素", "壳层", "l", "轨道", "Mulliken (up/总)", "Mulliken (down)", "合计"],
+        self.stats = make_table([tr("名称"), tr("通道"), tr("自旋"), tr("积分"), tr("中心 ε (eV)"), tr("宽度"), tr("偏度"), tr("峰度"), tr("填充率"),
+                                 tr("E≤0 中心"), tr("上边缘 (eV)")], stretch_last=False)
+        self.charges = make_table([tr("原子"), tr("元素"), "Z_eff", tr("Mulliken 布居"), tr("Mulliken 电荷"), tr("Löwdin 布居"),
+                                   tr("Löwdin 电荷"), tr("Mulliken 磁矩"), tr("Löwdin 磁矩")], stretch_last=False)
+        self.gross = make_table([tr("原子"), tr("元素"), tr("壳层"), "l", tr("轨道"), tr("Mulliken (up/总)"), "Mulliken (down)", tr("合计")],
                                 stretch_last=False)
         tabs = QTabWidget()
-        tabs.addTab(self.stats, "PDOS 统计（能带中心等）")
-        tabs.addTab(self.charges, "原子电荷")
-        tabs.addTab(self.gross, "轨道布居 (GROSSPOP)")
+        tabs.addTab(self.stats, tr("PDOS 统计（能带中心等）"))
+        tabs.addTab(self.charges, tr("原子电荷"))
+        tabs.addTab(self.gross, tr("轨道布居 (GROSSPOP)"))
         self.tabs = tabs
         tabs_card = card(layout=tabs, margins=(12, 6, 12, 12), spacing=0)
         right = plot_table_splitter(self.plot, tabs_card)
@@ -160,7 +161,7 @@ class PopPage(QWidget):
             atoms = parse_atom_selection(sel, len(sysm.d.atoms), sysm.structure)
             out.append(PDOSGroup(name.strip(), atoms, self.res.currentData()))
         if not out:
-            raise ValueError("请至少定义一组原子")
+            raise ValueError(tr("请至少定义一组原子"))
         return out
 
     def _start(self, fn, done, text):
@@ -177,21 +178,21 @@ class PopPage(QWidget):
         self.status(t)
 
     def _failed(self, m, tb):
-        self.log(f"[PDOS] 错误 {m}\n{tb}")
-        error_box(self, "失败", m, tb)
+        self.log(tr("[PDOS] 错误 {0}\n{1}", m, tb))
+        error_box(self, tr("失败"), m, tb)
 
     def run_pdos(self):
         s = self.session
         if s.system is None:
-            error_box(self, "尚未读取数据", "请先读取 .mokp（本页顶部即可）")
+            error_box(self, tr("尚未读取数据"), tr("请先读取 .mokp（本页顶部即可）"))
             return
         if not s.system.has_S:
-            error_box(self, "缺少重叠矩阵", "MO_KP 需使用 AO_EXPORT_TYPE OVERLAP_MATRIX")
+            error_box(self, tr("缺少重叠矩阵"), tr("MO_KP 需使用 AO_EXPORT_TYPE OVERLAP_MATRIX"))
             return
         try:
             groups = self.parse_groups()
         except Exception as e:
-            error_box(self, "原子组有误", str(e))
+            error_box(self, tr("原子组有误"), str(e))
             return
         method = self.method.currentData()
         tdos = self.tdos.isChecked()
@@ -200,7 +201,7 @@ class PopPage(QWidget):
         def job(progress, cancel):
             s.update_reference()
             return s.pdos(groups, method, tdos, occ, progress)
-        self._start(job, self._pdos_done, "正在计算原子 PDOS…")
+        self._start(job, self._pdos_done, tr("正在计算原子 PDOS…"))
 
     def _pdos_done(self, res):
         g, cur = res
@@ -212,7 +213,7 @@ class PopPage(QWidget):
                 ch = name.split("·", 1)[1] if "·" in name else "total"
                 base = name.split("·", 1)[0]
                 self.series.append(Series(name, spin[sp], g, y, "MO_KP", ch, base))
-        self.status("原子 PDOS 完成")
+        self.status(tr("原子 PDOS 完成"))
         self.redraw()
         rows = DosProject.statistics(self.series, self.smin.value(), self.smax.value())
         self._rows = rows
@@ -238,12 +239,12 @@ class PopPage(QWidget):
     def run_charges(self):
         s = self.session
         if s.system is None:
-            error_box(self, "尚未读取数据", "请先读取 .mokp（本页顶部即可）")
+            error_box(self, tr("尚未读取数据"), tr("请先读取 .mokp（本页顶部即可）"))
             return
 
         def job(progress, cancel):
             return s.compute_populations(progress)
-        self._start(job, self._charges_done, "正在计算布居…")
+        self._start(job, self._charges_done, tr("正在计算布居…"))
 
     def _charges_done(self, res):
         pm, pl = res
@@ -263,13 +264,13 @@ class PopPage(QWidget):
                                     fmt(r[7])], align_right_from=5)
         fit_table_columns(self.gross)
         self.tabs.setCurrentIndex(1)
-        self.status("布居分析完成")
-        self.log(f"[电荷] Mulliken 电荷和 = {pm.charges.sum():.5f}，Löwdin 电荷和 = {pl.charges.sum():.5f}")
+        self.status(tr("布居分析完成"))
+        self.log(tr("[电荷] Mulliken 电荷和 = {0:.5f}，Löwdin 电荷和 = {1:.5f}", pm.charges.sum(), pl.charges.sum()))
 
     def export_pdos(self):
         if not self.series:
             return
-        p, _ = QFileDialog.getSaveFileName(self, "导出 PDOS", str(Path(last_dir()) / "atom_pdos.csv"), "CSV (*.csv)")
+        p, _ = QFileDialog.getSaveFileName(self, tr("导出 PDOS"), str(Path(last_dir()) / "atom_pdos.csv"), "CSV (*.csv)")
         if p:
             remember_dir(p)
             write_series_csv(p, self.series)
@@ -277,7 +278,7 @@ class PopPage(QWidget):
     def export_stats(self):
         if not getattr(self, "_rows", None):
             return
-        p, _ = QFileDialog.getSaveFileName(self, "导出统计", str(Path(last_dir()) / "atom_pdos_stats.csv"), "CSV (*.csv)")
+        p, _ = QFileDialog.getSaveFileName(self, tr("导出统计"), str(Path(last_dir()) / "atom_pdos_stats.csv"), "CSV (*.csv)")
         if p:
             remember_dir(p)
             write_stats_csv(p, self._rows)
@@ -286,7 +287,7 @@ class PopPage(QWidget):
         s = self.session
         if s.pop_m is None:
             return
-        p, _ = QFileDialog.getSaveFileName(self, "导出电荷", str(Path(last_dir()) / "charges.csv"), "CSV (*.csv)")
+        p, _ = QFileDialog.getSaveFileName(self, tr("导出电荷"), str(Path(last_dir()) / "charges.csv"), "CSV (*.csv)")
         if not p:
             return
         remember_dir(p)

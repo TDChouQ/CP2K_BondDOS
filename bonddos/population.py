@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .constants import l_name, m_name
+from .i18n import tr
 from .kspace import KSystem
 from .spectra import broaden
 
@@ -38,7 +39,7 @@ def populations(system: KSystem, method="mulliken", progress=None) -> Population
     ao_pop = np.zeros((system.ns, nao))
     for k in range(system.nk):
         if progress:
-            progress(k / system.nk, f"布居分析 k {k + 1}/{system.nk}")
+            progress(k / system.nk, tr("布居分析 k {0}/{1}", k + 1, system.nk))
         for s in range(system.ns):
             W = state_weights(system, k, s, method)
             ao_pop[s] += system.wts[k] * (W @ system.occ(k, s))

@@ -214,6 +214,10 @@ def _draw_icon(p: QPainter, name: str, color: QColor) -> None:
         path.lineTo(QPointF(2.8, 15.8))
         path.closeSubpath()
         p.drawPath(path)
+    elif name == "globe":
+        p.drawEllipse(QRectF(3.0, 3.0, 14.0, 14.0))
+        p.drawEllipse(QRectF(6.9, 3.0, 6.2, 14.0))
+        p.drawLine(QPointF(3.0, 10.0), QPointF(17.0, 10.0))
     elif name == "close":
         p.drawLine(QPointF(5.5, 5.5), QPointF(14.5, 14.5))
         p.drawLine(QPointF(14.5, 5.5), QPointF(5.5, 14.5))

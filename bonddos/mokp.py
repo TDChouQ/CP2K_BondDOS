@@ -21,10 +21,28 @@ from pathlib import Path
 import numpy as np
 
 from .constants import BOHR_ANG
+from .i18n import N_, tr
+
+
+NO_OVERLAP = N_("MO_KP 未使用 AO_EXPORT_TYPE OVERLAP_MATRIX：没有 S(k)，COOP/COBI/Mulliken 和 PDOS 不可用")
+NO_KS = N_("未提供 KS_CSR 文件且 NMO<NAO：COHP 不可用（COOP/COBI/电荷/PDOS 仍可计算）")
+NO_KS_REBUILT = N_("未提供 KS 文件，H(k) 由 S·C·ε·C†·S 重建（仅当 NMO=NAO 时严格成立）")
 
 
 class MOKPError(ValueError):
     pass
+
+
+class MissingData(ValueError):
+    """The loaded files lack the matrix that the requested quantity needs."""
+
+
+class MOKPNotFound(MOKPError):
+    """There is no .mokp file at the given path."""
+
+
+class SeveralKSSets(MOKPError):
+    """The KS folder holds several sets of files and none can be chosen automatically."""
 
 
 MOKP_TESTED = (2, 1)          # newest .mokp format version whose layout is supported completely
@@ -179,7 +197,7 @@ def read_mokp(path, progress=None, keep_coefficients=True) -> MOKPData:
             read_bytes += len(line)
             if progress and read_bytes / size - last_report > 0.02:
                 last_report = read_bytes / size
-                progress(min(0.99, last_report), "读取 MO_KP 文件")
+                progress(min(0.99, last_report), tr("读取 MO_KP 文件"))
             s = line.strip()
             if not s:
                 continue
@@ -243,10 +261,10 @@ def read_mokp(path, progress=None, keep_coefficients=True) -> MOKPData:
                 if tu.startswith("END_KPOINT_SPIN"):
                     flush_sub()
                     if "eig" not in tmp or "occ" not in tmp:
-                        raise MOKPError(f"k 点 {cur_k + 1} 自旋 {cur_s + 1} 缺少本征值或占据数")
+                        raise MOKPError(tr("k 点 {0} 自旋 {1} 缺少本征值或占据数", cur_k + 1, cur_s + 1))
                     key = (cur_k, cur_s)
                     if key in blocks:
-                        raise MOKPError(f"k 点 {cur_k + 1} 自旋 {cur_s + 1} 重复出现：文件可能包含多次输出，请只保留最后一次")
+                        raise MOKPError(tr("k 点 {0} 自旋 {1} 重复出现：文件可能包含多次输出，请只保留最后一次", cur_k + 1, cur_s + 1))
                     if keep_coefficients:
                         c = np.zeros((nao, nmo), dtype=complex)
                         cre = tmp.get("cre", np.zeros((0, 3)))
@@ -318,9 +336,9 @@ def read_mokp(path, progress=None, keep_coefficients=True) -> MOKPData:
             elif section in ("kspin", "ovl") and sub is not None:
                 buf.append(s)
     if "nao" not in header:
-        raise MOKPError("不是有效的 CP2K MO_KP 文件（缺少 DIMENSIONS 行）")
+        raise MOKPError(tr("不是有效的 CP2K MO_KP 文件（缺少 DIMENSIONS 行）"))
     if not seen_end:
-        raise MOKPError("MO_KP 文件不完整（缺少 END_OF_FILE），计算可能未正常结束或文件被截断")
+        raise MOKPError(tr("MO_KP 文件不完整（缺少 END_OF_FILE），计算可能未正常结束或文件被截断"))
     scale = 1.0 if length_unit == "angstrom" else BOHR_ANG
     cell = np.array(cell_rows, float) * scale
     at = []
@@ -329,10 +347,10 @@ def read_mokp(path, progress=None, keep_coefficients=True) -> MOKPData:
                        pos=np.array([float(p[4]), float(p[5]), float(p[6])]) * scale,
                        first_ao=int(p[7]), last_ao=int(p[8])))
     if len(at) != header["natom"]:
-        raise MOKPError(f"ATOM_LIST 行数 {len(at)} 与 natom={header['natom']} 不符")
+        raise MOKPError(tr("ATOM_LIST 行数 {0} 与 natom={1} 不符", len(at), header['natom']))
     kp = np.array(kpts, float)
     if kp.shape[0] != header["nkp"]:
-        raise MOKPError(f"KPOINT_LIST 行数 {kp.shape[0]} 与 nkp={header['nkp']} 不符")
+        raise MOKPError(tr("KPOINT_LIST 行数 {0} 与 nkp={1} 不符", kp.shape[0], header['nkp']))
     nao = header["nao"]
     ao_atom = np.zeros(nao, int)
     ao_shell = np.zeros(nao, int)
@@ -361,20 +379,20 @@ def read_mokp(path, progress=None, keep_coefficients=True) -> MOKPData:
     data.overlap = overlaps
     missing = [(k + 1, s + 1) for k in range(data.nkp) for s in range(data.nspins) if (k, s) not in data.eig]
     if missing:
-        raise MOKPError(f"缺少 k/自旋数据块: {missing[:6]}{' ...' if len(missing) > 6 else ''}")
+        raise MOKPError(tr("缺少 k/自旋数据块: {0}{1}", missing[:6], ' ...' if len(missing) > 6 else ''))
     ver = re.search(r"VERSION\s+(\d+)\.(\d+)", header.get("version", "").upper())
     if ver and (int(ver[1]), int(ver[2])) > MOKP_TESTED:
-        data.warnings.append(f"这个 .mokp 的格式版本是 {ver[1]}.{ver[2]}，比本软件支持的 {MOKP_TESTED[0]}.{MOKP_TESTED[1]} 新，"
-                             "没有用这种文件测试过：请先看检查结果是否全部通过，并留意软件更新")
+        data.warnings.append(tr("这个 .mokp 的格式版本是 {0}.{1}，比本软件支持的 {2}.{3} 新，"
+                             "没有用这种文件测试过：请先看检查结果是否全部通过，并留意软件更新", ver[1], ver[2], MOKP_TESTED[0], MOKP_TESTED[1]))
     if header.get("spinors"):
-        data.warnings.append("文件里有自旋轨道耦合（SOC）的旋量数据，本软件还不支持，已跳过：下面所有结果只用不含 SOC 的标量轨道，"
-                             "不能当作含 SOC 的结果")
+        data.warnings.append(tr("文件里有自旋轨道耦合（SOC）的旋量数据，本软件还不支持，已跳过：下面所有结果只用不含 SOC 的标量轨道，"
+                             "不能当作含 SOC 的结果"))
     if data.ao_export != "OVERLAP_MATRIX":
-        data.warnings.append("MO_KP 未使用 AO_EXPORT_TYPE OVERLAP_MATRIX：没有 S(k)，COOP/COBI/Mulliken 和 PDOS 不可用")
+        data.warnings.append(tr(NO_OVERLAP))
     elif not data.has_overlap:
-        raise MOKPError("AO_EXPORT_TYPE=OVERLAP_MATRIX 但缺少部分 k 点的重叠矩阵")
+        raise MOKPError(tr("AO_EXPORT_TYPE=OVERLAP_MATRIX 但缺少部分 k 点的重叠矩阵"))
     if progress:
-        progress(1.0, "MO_KP 读取完成")
+        progress(1.0, tr("MO_KP 读取完成"))
     return data
 
 
@@ -382,7 +400,7 @@ def read_mokp_structure(path) -> tuple[np.ndarray, list[Atom]]:
     """Lightweight reader that extracts only cell vectors (Å) and ATOM_LIST from a .mokp file."""
     path = Path(path)
     if not path.is_file():
-        raise MOKPError(f"找不到 MO_KP 文件: {path}")
+        raise MOKPNotFound(tr("找不到 MO_KP 文件: {0}", path))
     header = {}
     cell_rows = []
     atoms = []
@@ -424,11 +442,11 @@ def read_mokp_structure(path) -> tuple[np.ndarray, list[Atom]]:
                         break
 
     if "natom" not in header:
-        raise MOKPError("不是有效的 CP2K MO_KP 文件（缺少 DIMENSIONS 行）")
+        raise MOKPError(tr("不是有效的 CP2K MO_KP 文件（缺少 DIMENSIONS 行）"))
     if len(cell_rows) != 3:
-        raise MOKPError("MO_KP 文件缺少完整的 CELL_VECTORS")
+        raise MOKPError(tr("MO_KP 文件缺少完整的 CELL_VECTORS"))
     if len(atoms) != header["natom"]:
-        raise MOKPError(f"ATOM_LIST 行数 {len(atoms)} 与 natom={header['natom']} 不符")
+        raise MOKPError(tr("ATOM_LIST 行数 {0} 与 natom={1} 不符", len(atoms), header['natom']))
 
     scale = 1.0 if length_unit == "angstrom" else BOHR_ANG
     cell = np.array(cell_rows, dtype=float) * scale
@@ -464,17 +482,17 @@ def diagnose_ks_folder(folder):
     """Hints for a folder in which no usable ``*KS_SPIN_<s>_K_<k>*.csr`` file was found."""
     folder = Path(folder)
     if not folder.is_dir():
-        return [f"KS 文件夹不存在: {folder}"]
+        return [tr("KS 文件夹不存在: {0}", folder)]
     names = [p.name for p in folder.iterdir() if p.is_file()]
     csr = [n for n in names if n.lower().endswith(".csr")]
     if any(re.search(r"KS_SPIN_\d+-", n, re.I) for n in csr):
-        return ["找到的是没有 k 点标记的 KS 文件（…KS_SPIN_1-1_0.csr）：CP2K 输入里没有 &KPOINTS。"
-                "只算 Γ 点也必须写 &KPOINTS / SCHEME GAMMA，否则不会输出 .mokp 和逐 k 点的 KS 矩阵"]
+        return [tr("找到的是没有 k 点标记的 KS 文件（…KS_SPIN_1-1_0.csr）：CP2K 输入里没有 &KPOINTS。"
+                "只算 Γ 点也必须写 &KPOINTS / SCHEME GAMMA，否则不会输出 .mokp 和逐 k 点的 KS 矩阵")]
     if any(re.search(r"KS_SPIN_\d+_R_", n, re.I) for n in csr):
-        return ["找到的是实空间 KS 矩阵（KS_CSR_WRITE 的 REAL_SPACE T）：请改为 REAL_SPACE F 输出 H(k)"]
+        return [tr("找到的是实空间 KS 矩阵（KS_CSR_WRITE 的 REAL_SPACE T）：请改为 REAL_SPACE F 输出 H(k)")]
     if csr:
-        return ["文件夹里的 .csr 文件名不含 KS_SPIN_<s>_K_<k>，无法识别为 KS_CSR_WRITE 的 k 空间输出"]
-    return ["KS 文件夹里没有 .csr 文件：请在 CP2K 输入的 &DFT/&PRINT 中加入 &KS_CSR_WRITE ON 段"]
+        return [tr("文件夹里的 .csr 文件名不含 KS_SPIN_<s>_K_<k>，无法识别为 KS_CSR_WRITE 的 k 空间输出")]
+    return [tr("KS 文件夹里没有 .csr 文件：请在 CP2K 输入的 &DFT/&PRINT 中加入 &KS_CSR_WRITE ON 段")]
 
 
 _CSR_BLOCK = 4 << 20          # characters of text parsed at a time
@@ -500,19 +518,19 @@ def read_csr(path, nao, triangle="FULL") -> np.ndarray:
             if m is None:
                 ncol = len(lines[0].split())
                 if ncol not in (3, 4):
-                    raise MOKPError(f"{path.name}: 每行应为 3 或 4 列（行 列 实部 [虚部]），实际 {ncol} 列；不支持 BINARY T")
+                    raise MOKPError(tr("{0}: 每行应为 3 或 4 列（行 列 实部 [虚部]），实际 {1} 列；不支持 BINARY T", path.name, ncol))
                 m = np.zeros((nao, nao), dtype=complex if ncol == 4 else float)
             arr = _to_floats(" ".join(lines))
             if arr.size != ncol * len(lines):
-                raise MOKPError(f"{path.name}: 列数不一致，文件可能被截断")
+                raise MOKPError(tr("{0}: 列数不一致，文件可能被截断", path.name))
             arr = arr.reshape(-1, ncol)
             r = arr[:, 0].astype(int) - 1
             c = arr[:, 1].astype(int) - 1
             if r.min() < 0 or c.min() < 0 or r.max() >= nao or c.max() >= nao:
-                raise MOKPError(f"{path.name}: 矩阵索引超出 AO 数 {nao}，KS 文件与 MO_KP 不是同一体系？")
+                raise MOKPError(tr("{0}: 矩阵索引超出 AO 数 {1}，KS 文件与 MO_KP 不是同一体系？", path.name, nao))
             m[r, c] = arr[:, 2] + 1j * arr[:, 3] if ncol == 4 else arr[:, 2]
     if m is None:
-        raise MOKPError(f"{path.name}: 空文件")
+        raise MOKPError(tr("{0}: 空文件", path.name))
     upper = triangle.upper() == "UPPER"
     if not upper and nao > 1:
         # UPPER_TRIANGULAR T that was not declared: strictly lower triangle empty, upper triangle not

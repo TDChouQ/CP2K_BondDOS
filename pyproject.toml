@@ -28,4 +28,4 @@ version = {attr = "bonddos.__version__"}
 include = ["bonddos*"]
 
 [tool.setuptools.package-data]
-bonddos = ["data/*.gz"]
+bonddos = ["data/*.gz", "data/*.json"]

@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .descriptors import antibonding_fraction, asymmetry_index, effective_coordination
+from .i18n import N_, tr
 from .session import BondRequest
 from .structure import norm_symbol
 
@@ -41,22 +42,22 @@ _CUBE_EDGE = math.degrees(math.acos(1.0 / 3.0))       # 70.5288 deg
 _CUBE_FACE = math.degrees(math.acos(-1.0 / 3.0))      # 109.4712 deg
 
 _IDEAL_ANGLES: dict[int, list[tuple[str, np.ndarray, float]]] = {
-    2: [("直线", np.array([180.0]), 30.0)],
-    3: [("三角形", np.array([120.0] * 3), 20.0)],
+    2: [(N_("直线"), np.array([180.0]), 30.0)],
+    3: [(N_("三角形"), np.array([120.0] * 3), 20.0)],
     4: [
-        ("四面体", np.array([_TET_ANGLE_DEG] * 6), 20.0),
-        ("平面四边形", np.array([90.0] * 4 + [180.0] * 2), 20.0),
+        (N_("四面体"), np.array([_TET_ANGLE_DEG] * 6), 20.0),
+        (N_("平面四边形"), np.array([90.0] * 4 + [180.0] * 2), 20.0),
     ],
     5: [
-        ("四方锥", np.array([90.0] * 8 + [180.0] * 2), 20.0),
-        ("三角双锥", np.array([90.0] * 6 + [120.0] * 3 + [180.0]), 20.0),
+        (N_("四方锥"), np.array([90.0] * 8 + [180.0] * 2), 20.0),
+        (N_("三角双锥"), np.array([90.0] * 6 + [120.0] * 3 + [180.0]), 20.0),
     ],
     6: [
-        ("八面体", np.array([90.0] * 12 + [180.0] * 3), 20.0),
-        ("三棱柱", np.array([_TP_EDGE] * 9 + [_TP_DIAG] * 6), 20.0),
+        (N_("八面体"), np.array([90.0] * 12 + [180.0] * 3), 20.0),
+        (N_("三棱柱"), np.array([_TP_EDGE] * 9 + [_TP_DIAG] * 6), 20.0),
     ],
     8: [
-        ("立方体", np.array([_CUBE_EDGE] * 12 + [_CUBE_FACE] * 12 + [180.0] * 4), 18.0),
+        (N_("立方体"), np.array([_CUBE_EDGE] * 12 + [_CUBE_FACE] * 12 + [180.0] * 4), 18.0),
     ],
 }
 
@@ -126,7 +127,7 @@ def _collect_candidates(structure, center: int, allowed: set[str] | None, dmax: 
     """Collect sorted non-self neighbour candidates up to an adaptive radius."""
     natom = len(structure.atoms)
     if not (1 <= center <= natom):
-        raise ValueError(f"中心原子编号超出 1..{natom}: {center}")
+        raise ValueError(tr("中心原子编号超出 1..{0}: {1}", natom, center))
 
     targets = [
         b for b in range(1, natom + 1)
@@ -169,7 +170,7 @@ def find_coordination(structure, center: int, neighbours=None, tol: float = 0.25
     the largest gap within ``d_min * (1 + tol)`` (and ``dmax`` when given).
     """
     if tol < 0:
-        raise ValueError(f"tol 不能为负数: {tol}")
+        raise ValueError(tr("tol 不能为负数: {0}", tol))
     allowed = _allowed_elements(structure, center, neighbours)
     cands = _collect_candidates(structure, center, allowed, dmax)
     if not cands:
@@ -227,15 +228,15 @@ def _pairwise_angles_deg(vectors) -> np.ndarray:
 def polyhedron_name(n: int, vectors) -> str:
     """Classify coordination polyhedron from coordination number ``n`` and bond angles only.
 
-    Always returns the Chinese geometry label followed by ``(n)``, e.g. ``八面体 (6)``.
+    Returns the geometry label in the current language followed by ``(n)``, e.g. ``八面体 (6)``.
     """
     n = int(n)
     cands = _IDEAL_ANGLES.get(n)
     if not cands:
-        return f"其他 ({n})"
+        return tr("其他 ({0})", n)
     ang = _pairwise_angles_deg(vectors)
     if ang.size != n * (n - 1) // 2:
-        return f"其他 ({n})"
+        return tr("其他 ({0})", n)
 
     best_name = None
     best_rms = float("inf")
@@ -246,8 +247,8 @@ def polyhedron_name(n: int, vectors) -> str:
             best_rms = rms
             best_name = label
     if best_name is None:
-        return f"其他 ({n})"
-    return f"{best_name} ({n})"
+        return tr("其他 ({0})", n)
+    return f"{tr(best_name)} ({n})"
 
 
 def _bond_angle_variance(cn: int, vectors) -> float | None:
@@ -317,7 +318,7 @@ def environments(session, elements=None, tol: float = 0.25) -> list[Environment]
     belong to other settings.
     """
     if session.system is None:
-        raise ValueError("session 尚未加载体系数据")
+        raise ValueError(tr("session 尚未加载体系数据"))
     st = session.system.structure
     if elements is None:
         el_filter = None
@@ -367,8 +368,8 @@ def environments(session, elements=None, tol: float = 0.25) -> list[Environment]
         notes: list[str] = []
         if cn == 0:
             out.append(Environment(
-                element=el, index=c, name="其他 (0)", cn=0,
-                notes=["未找到第一配位壳层近邻"],
+                element=el, index=c, name=tr("其他 (0)"), cn=0,
+                notes=[tr("未找到第一配位壳层近邻")],
             ))
             continue
 
@@ -376,7 +377,7 @@ def environments(session, elements=None, tol: float = 0.25) -> list[Environment]
         dists = [nb.distance for nb in nbs]
         name = polyhedron_name(cn, vecs)
         # defined for octahedra and tetrahedra only
-        d_var = _bond_angle_variance(cn, vecs) if name in ("八面体 (6)", "四面体 (4)") else None
+        d_var = _bond_angle_variance(cn, vecs) if name in (tr("八面体 (6)"), tr("四面体 (4)")) else None
 
         d_idx = _distortion_index(dists)
 
@@ -390,7 +391,7 @@ def environments(session, elements=None, tol: float = 0.25) -> list[Environment]
                 valid_res.append(r)
                 valid_vec.append(v)
         if skipped:
-            notes.append(f"{skipped} 根配位键因 k 网格混叠或非周期未参与积分统计")
+            notes.append(tr("{0} 根配位键因 k 网格混叠或非周期未参与积分统计", skipped))
 
         micohp_mean, micohp_sum, micohp_spin = _aggregate_quantity(valid_res, "cohp", -1.0)
         icobi_mean, icobi_sum, icobi_spin = _aggregate_quantity(valid_res, "cobi", 1.0)
@@ -402,9 +403,9 @@ def environments(session, elements=None, tol: float = 0.25) -> list[Environment]
             shares = [antibonding_fraction(session, r).total for r in valid_res]
             anti = float(np.mean(shares)) if shares and None not in shares else None
         if micohp_mean is None:
-            notes.append("无法计算 -ICOHP（缺少 KS/COHP 结果）")
+            notes.append(tr("无法计算 -ICOHP（缺少 KS/COHP 结果）"))
         if icobi_mean is None:
-            notes.append("无法计算 ICOBI（缺少重叠矩阵/COBI 结果）")
+            notes.append(tr("无法计算 ICOBI（缺少重叠矩阵/COBI 结果）"))
 
         out.append(Environment(
             element=el,

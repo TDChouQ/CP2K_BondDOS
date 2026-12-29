@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import __version__, update
+from ..i18n import N_, tr
 from . import common
 from .icons import icon as ui_icon
 from .theme import TEXT_2
@@ -38,7 +39,7 @@ _KEY_CACHED_PAGE = "update/cached_page_url"
 _KEY_CACHED_DL = "update/cached_download_url"
 _KEY_CACHED_NOTES = "update/cached_notes"
 
-EXE_DOWNLOAD_HINT = "已在浏览器打开下载页，下载后关闭本程序，用新的 exe 替换旧的即可"
+EXE_DOWNLOAD_HINT = N_("已在浏览器打开下载页，下载后关闭本程序，用新的 exe 替换旧的即可")
 
 
 def _read_bool(s, key: str, default: bool) -> bool:
@@ -202,9 +203,9 @@ class UpdateChecker(QObject):
         try:
             info = update.fetch_latest(timeout=self._timeout)
         except update.UpdateError as exc:
-            err = str(exc) or "无法连接 GitHub 获取更新信息"
+            err = str(exc) or tr("无法连接 GitHub 获取更新信息")
         except Exception:
-            err = "无法连接 GitHub 获取更新信息"
+            err = tr("无法连接 GitHub 获取更新信息")
         finally:
             with self._lock:
                 self._running = False
@@ -246,15 +247,15 @@ class ReleaseNotesDialog(QDialog):
     def __init__(self, info: update.ReleaseInfo, parent: QWidget | None = None):
         super().__init__(parent)
         ver = update.normalize_version(info.version)
-        self.setWindowTitle(f"更新内容 · v{ver}")
+        self.setWindowTitle(tr("更新内容 · v{0}", ver))
         self.resize(620, 440)
         self.browser = _SafeNotesBrowser(self)
         self.browser.document().setDocumentMargin(20)
         common.show_markdown(self.browser, info.notes)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
-        buttons.button(QDialogButtonBox.StandardButton.Close).setText("关闭")
-        open_btn = QPushButton("打开发布页", self)
+        buttons.button(QDialogButtonBox.StandardButton.Close).setText(tr("关闭"))
+        open_btn = QPushButton(tr("打开发布页"), self)
         open_btn.clicked.connect(lambda: open_in_browser(info.page_url))
         buttons.addButton(open_btn, QDialogButtonBox.ButtonRole.ActionRole)
         buttons.rejected.connect(self.reject)
@@ -276,15 +277,15 @@ class UpdateBar(QWidget):
         self.current_release: update.ReleaseInfo | None = None
 
         self.label = QLabel("", self)
-        self.btn_download = QPushButton("下载新版本", self)
+        self.btn_download = QPushButton(tr("下载新版本"), self)
         self.btn_download.setObjectName("primary")
-        self.btn_notes = QPushButton("更新内容", self)
-        self.btn_skip = QPushButton("跳过此版本", self)
+        self.btn_notes = QPushButton(tr("更新内容"), self)
+        self.btn_skip = QPushButton(tr("跳过此版本"), self)
         common.make_flat(self.btn_skip)
         self.btn_close = QToolButton(self)
         self.btn_close.setIcon(ui_icon("close", TEXT_2, 16))
         self.btn_close.setIconSize(QSize(16, 16))
-        self.btn_close.setToolTip("本次隐藏")
+        self.btn_close.setToolTip(tr("本次隐藏"))
 
         self.btn_download.clicked.connect(self._on_download)
         self.btn_notes.clicked.connect(self._on_notes)
@@ -307,7 +308,7 @@ class UpdateBar(QWidget):
         self.current_release = info
         ver = update.normalize_version(info.version)
         cur = update.normalize_version(current_version)
-        self.label.setText(f"发现新版本 v{ver}（当前 v{cur}）")
+        self.label.setText(tr("发现新版本 v{0}（当前 v{1}）", ver, cur))
         self.show()
 
     def _on_download(self) -> None:
@@ -318,7 +319,7 @@ class UpdateBar(QWidget):
             target = info.download_url or info.page_url
             open_in_browser(target)
             if self._on_status is not None:
-                self._on_status(EXE_DOWNLOAD_HINT)
+                self._on_status(tr(EXE_DOWNLOAD_HINT))
         else:
             open_in_browser(info.page_url)
 

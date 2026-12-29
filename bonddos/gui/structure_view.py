@@ -10,6 +10,7 @@ from PySide6.QtGui import (QBrush, QColor, QFont, QFontDatabase, QFontMetricsF, 
                            QPainterPath, QPen, QRadialGradient)
 from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
+from ..i18n import tr
 from ..structure import (Camera, StructureScene, atom_distance, bond_angle, dihedral_angle)
 from .theme import ACCENT, SIDEBAR, TEXT, TEXT_3
 
@@ -243,28 +244,28 @@ class StructureView(QWidget):
         atoms = self.selected_atoms()
         n = len(atoms)
         if n == 0:
-            self.status_message.emit("提示：左键拖动旋转 · 右/中键拖动平移 · 滚轮缩放 · 单击选原子 · 双击空白复位 · Esc 清空")
+            self.status_message.emit(tr("提示：左键拖动旋转 · 右/中键拖动平移 · 滚轮缩放 · 单击选原子 · 双击空白复位 · Esc 清空"))
         elif n == 1:
             a = atoms[0]
-            img = f" · 晶格平移 ({a.shift[0]} {a.shift[1]} {a.shift[2]})" if a.is_image else ""
+            img = tr(" · 晶格平移 ({0} {1} {2})", a.shift[0], a.shift[1], a.shift[2]) if a.is_image else ""
             self.status_message.emit(
-                f"已选 1 个原子：{a.label} (编号 {a.index}) · ({a.pos[0]:.3f}, {a.pos[1]:.3f}, {a.pos[2]:.3f}) Å{img}"
+                tr("已选 1 个原子：{0} (编号 {1}) · ({2:.3f}, {3:.3f}, {4:.3f}) Å{5}", a.label, a.index, a.pos[0], a.pos[1], a.pos[2], img)
             )
         elif n == 2:
             d = atom_distance(atoms[0].pos, atoms[1].pos)
-            self.status_message.emit(f"已选 2 个原子：{atoms[0].label} – {atoms[1].label} · 距离 = {d:.4f} Å")
+            self.status_message.emit(tr("已选 2 个原子：{0} – {1} · 距离 = {2:.4f} Å", atoms[0].label, atoms[1].label, d))
         elif n == 3:
             ang = bond_angle(atoms[0].pos, atoms[1].pos, atoms[2].pos)
             self.status_message.emit(
-                f"已选 3 个原子：{atoms[0].label}–{atoms[1].label}–{atoms[2].label} · 键角 = {ang:.2f}°"
+                tr("已选 3 个原子：{0}–{1}–{2} · 键角 = {3:.2f}°", atoms[0].label, atoms[1].label, atoms[2].label, ang)
             )
         elif n == 4:
             dih = dihedral_angle(atoms[0].pos, atoms[1].pos, atoms[2].pos, atoms[3].pos)
             self.status_message.emit(
-                f"已选 4 个原子：{atoms[0].label}–{atoms[1].label}–{atoms[2].label}–{atoms[3].label} · 二面角 = {dih:.2f}°"
+                tr("已选 4 个原子：{0}–{1}–{2}–{3} · 二面角 = {4:.2f}°", atoms[0].label, atoms[1].label, atoms[2].label, atoms[3].label, dih)
             )
         else:
-            self.status_message.emit(f"已选 {n} 个原子（镜像原子送入 PDOS 时按原胞编号计）")
+            self.status_message.emit(tr("已选 {0} 个原子（镜像原子送入 PDOS 时按原胞编号计）", n))
 
     # ------------------------------------------------------------------ rendering
     def save_png(self, path: str, width: int | None = None, height: int | None = None) -> bool:
@@ -298,7 +299,7 @@ class StructureView(QWidget):
             f.setPointSize(10)
             p.setFont(f)
             p.drawText(QRectF(0, 0, w, h), Qt.AlignmentFlag.AlignCenter,
-                       "尚未加载结构\n可在顶部读取 .mokp，或点击右侧「打开结构文件」")
+                       tr("尚未加载结构\n可在顶部读取 .mokp，或点击右侧「打开结构文件」"))
             return
 
         if fit_override:
@@ -721,9 +722,9 @@ class StructureView(QWidget):
             self._hover_idx = hit
             if hit is not None and self.scene is not None:
                 a = self.scene.atoms[hit]
-                tip = f"{a.label} · 编号 {a.index} · ({a.pos[0]:.3f}, {a.pos[1]:.3f}, {a.pos[2]:.3f}) Å"
+                tip = tr("{0} · 编号 {1} · ({2:.3f}, {3:.3f}, {4:.3f}) Å", a.label, a.index, a.pos[0], a.pos[1], a.pos[2])
                 if a.is_image:
-                    tip += f" · 晶格平移 ({a.shift[0]} {a.shift[1]} {a.shift[2]})"
+                    tip += tr(" · 晶格平移 ({0} {1} {2})", a.shift[0], a.shift[1], a.shift[2])
                 QToolTip.showText(event.globalPosition().toPoint(), tip, self)
             else:
                 QToolTip.hideText()

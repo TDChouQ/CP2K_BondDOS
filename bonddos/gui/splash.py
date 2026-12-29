@@ -17,12 +17,13 @@ import threading
 import time
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QRectF, QPointF
+from PySide6.QtCore import QLocale, QPointF, QRectF, QSettings, Qt, QTimer
 from PySide6.QtGui import (QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
                            QGuiApplication)
 from PySide6.QtWidgets import QApplication, QWidget
 
 from .. import __version__
+from ..i18n import LANGUAGES, language, set_language, tr
 
 NAVY = QColor("#14324f")
 NAVY_DARK = QColor("#0f2740")
@@ -76,7 +77,7 @@ class LoadingSplash(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)
         self.setFixedSize(SPLASH_W, SPLASH_H)
         self.setWindowTitle("CP2K BondDOS")
-        self.message = "正在启动…"
+        self.message = tr("正在启动…")
         self.phase = 0.0
         self._t0 = time.perf_counter()
         icon = light_app_icon()
@@ -132,7 +133,7 @@ class LoadingSplash(QWidget):
         p.setPen(MUTED)
         p.setFont(QFont("Microsoft YaHei UI", 10))
         p.drawText(QRectF(116, 68, w - 130, 24), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                   f"v{__version__} · DOS / PDOS / COHP 后处理")
+                   f"v{__version__} · DOS / PDOS / COHP for CP2K")
 
         # animated curve
         self._paint_curve(p, QRectF(28, 118, w - 56, 110))
@@ -199,6 +200,15 @@ class LoadingSplash(QWidget):
         p.drawText(QPointF(x + 4, r.top() + 6), "E_F")
 
 
+def apply_saved_language():
+    """Language chosen in the window; before any choice BONDDOS_LANG, then the language of the system."""
+    saved = QSettings("CP2K-BondDOS", "CP2K-BondDOS").value("language", "")
+    if saved in LANGUAGES:
+        set_language(saved)
+    elif not os.environ.get("BONDDOS_LANG"):
+        set_language("zh" if QLocale.system().language() == QLocale.Language.Chinese else "en")
+
+
 def splash_disabled() -> bool:
     if os.environ.get("BONDDOS_NO_SPLASH") == "1":
         return True
@@ -208,13 +218,13 @@ def splash_disabled() -> bool:
 def _import_heavy(state: dict):
     """Runs in a background thread: import numpy, matplotlib and the GUI pages."""
     try:
-        state["msg"] = "正在加载 numpy…"
+        state["msg"] = tr("正在加载 numpy…")
         import numpy  # noqa: F401
-        state["msg"] = "正在加载 matplotlib（首次运行会建立字体缓存，稍慢）…"
+        state["msg"] = tr("正在加载 matplotlib（首次运行会建立字体缓存，稍慢）…")
         import matplotlib  # noqa: F401
-        state["msg"] = "正在加载分析模块…"
+        state["msg"] = tr("正在加载分析模块…")
         from . import app  # noqa: F401  (imports common, pages, matplotlib Qt backend)
-        state["msg"] = "正在创建窗口…"
+        state["msg"] = tr("正在创建窗口…")
     except BaseException as e:  # re-raised in the main thread
         state["error"] = e
 
@@ -229,6 +239,7 @@ def run_gui() -> int:
     app = QApplication.instance() or QApplication(sys.argv)
     app.setWindowIcon(light_app_icon())
     app.setFont(QFont("Microsoft YaHei UI", 9))
+    apply_saved_language()
 
     splash = None
     if not splash_disabled():
@@ -239,7 +250,7 @@ def run_gui() -> int:
         app.processEvents()
     close_pyi_splash()
 
-    state: dict = {"msg": "正在启动…"}
+    state: dict = {"msg": tr("正在启动…")}
     if splash is None:
         _import_heavy(state)
     else:
@@ -261,7 +272,7 @@ def run_gui() -> int:
     from .theme import apply_theme
     ensure_ui_fonts()
     apply_theme(app)
-    w = MainWindow()
+    w = app.main_window = MainWindow()               # replaced when the language changes
     w.show()
     if splash is not None:
         splash.finish()
@@ -274,6 +285,6 @@ def render_static_splash(path: str):
     """Write the first frame of the loading window as PNG (used for PyInstaller's Splash)."""
     QApplication.instance() or QApplication(sys.argv)
     s = LoadingSplash(animate=False)
-    s.message = "正在解压程序文件，首次启动需要几秒…"
+    s.message = "正在解压，首次启动需要几秒…  /  Unpacking, slower on the first start…"
     s.phase = 0.9
     s.grab().save(path, "PNG")

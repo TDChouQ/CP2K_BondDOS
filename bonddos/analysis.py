@@ -9,6 +9,7 @@ from .api import CLIError
 from .compare import compare_paths
 from .descriptors import pd_centers
 from .environment import environments
+from .i18n import N_, said, tr, tr_all
 from .minimal import MinimalBasisError
 from .session import SessionSettings
 from .structure import is_metal, norm_symbol
@@ -22,15 +23,15 @@ ENV_COLUMNS = [("atom", "atom"), ("element", "element"), ("polyhedron", "polyhed
                ("distortion_index", "distortion_index")]
 
 DEFINITIONS = {
-    "polyhedron": "由键角和理想多面体比较得到，括号里是配位数",
-    "minus_ICOHP_*_eV": "该原子到第一配位层的 −ICOHP（两个方向之和，LOBSTER 定义的 2 倍）",
-    "effective_CN": "(ΣI)²/ΣI²，I = −ICOHP：n 根一样强的键得到 n，只有一根主要的键时接近 1（Naik 等，arXiv:2602.12109）",
-    "asymmetry": "|Σ I·e|/|Σ I|，e 是键方向的单位矢量：0 表示键对称分布，1 表示全在一侧"
-                 "（Belli 等，10.1038/s41524-026-01973-7，这里除以平均键强，没有单位）",
-    "antibonding_share": "占据态里反键部分占 COHP 绝对值的比例，各键平均",
-    "angle_variance_deg2": "八面体、四面体的键角方差（Robinson 等，Science 172, 567 (1971)）",
-    "distortion_index": "键长畸变指数（Baur，Acta Cryst. B30, 1195 (1974)）",
-    "band_centers": "d 带中心和阴离子 p 带中心：能量窗口内未展宽的态按投影权重求平均，相对能量零点",
+    "polyhedron": N_("由键角和理想多面体比较得到，括号里是配位数"),
+    "minus_ICOHP_*_eV": N_("该原子到第一配位层的 −ICOHP（两个方向之和，LOBSTER 定义的 2 倍）"),
+    "effective_CN": N_("(ΣI)²/ΣI²，I = −ICOHP：n 根一样强的键得到 n，只有一根主要的键时接近 1（Naik 等，arXiv:2602.12109）"),
+    "asymmetry": N_("|Σ I·e|/|Σ I|，e 是键方向的单位矢量：0 表示键对称分布，1 表示全在一侧"
+                 "（Belli 等，10.1038/s41524-026-01973-7，这里除以平均键强，没有单位）"),
+    "antibonding_share": N_("占据态里反键部分占 COHP 绝对值的比例，各键平均"),
+    "angle_variance_deg2": N_("八面体、四面体的键角方差（Robinson 等，Science 172, 567 (1971)）"),
+    "distortion_index": N_("键长畸变指数（Baur，Acta Cryst. B30, 1195 (1974)）"),
+    "band_centers": N_("d 带中心和阴离子 p 带中心：能量窗口内未展宽的态按投影权重求平均，相对能量零点"),
 }
 
 
@@ -72,13 +73,13 @@ def band_center_rows(session, window=(-10.0, 0.0), anion=None, method="mulliken"
     """[{element, orbital, spin, center_eV}] and notes; empty when there is no d metal and no anion."""
     anion = anion or default_anion(session.system.structure)
     if anion is None:
-        return [], ["体系里没有非金属元素，没有计算 p 带中心"]
+        return [], [tr("体系里没有非金属元素，没有计算 p 带中心")]
     res = pd_centers(session, anion=anion, window=window, method=method)
     rows = [{"element": res.anion, "orbital": "p", "spin": s, "center_eV": v} for s, v in res.anion_p_center.items()]
     for m, d in res.metal_d_centers.items():
         rows += [{"element": m, "orbital": "d", "spin": s, "center_eV": v, "minus_p_center_eV": res.diff[m][s]}
                  for s, v in d.items() if v is not None]
-    return rows, [n for n in res.notes if "的 d 轨道" not in n and "元素的 d" not in n]
+    return rows, [n for n in res.notes if not said(n, "体系中未找到 {0} 元素的 d 轨道")]
 
 
 def _settings(basis, gauge, ref):
@@ -91,22 +92,22 @@ def run_env(path, *, elements=None, tol=0.25, basis="ao", gauge="ecov", ref="aut
             periodic="XYZ", ks_dir=None, out=None, progress=None):
     """Coordination of every atom with bond strengths, distortion and descriptors; p and d band centres."""
     if not 0 <= tol <= 2:
-        raise CLIError("invalid_value", f"--tol 应在 0 到 2 之间: {tol}")
+        raise CLIError("invalid_value", tr("--tol 应在 0 到 2 之间: {0}", tol))
     if window[1] <= window[0]:
-        raise CLIError("invalid_value", f"--window 的上限必须大于下限: {window[0]} {window[1]}")
+        raise CLIError("invalid_value", tr("--window 的上限必须大于下限: {0} {1}", window[0], window[1]))
     resolved = api.resolve_input(path, ks_dir=ks_dir)
     sess = api._load_session(resolved, settings=_settings(basis, gauge, ref), periodic=periodic, progress=progress)
     st = sess.system.structure
     for el in (elements or []) + ([anion] if anion else []):
         api._check_elements([el], st)
     checks, passed = api._checks_payload(sess.system.checks)
-    warnings = list(resolved.warnings or []) + sess.notes + ([] if passed else [api._CHECK_FAIL_WARNING])
+    warnings = list(resolved.warnings or []) + sess.notes + ([] if passed else [tr(api._CHECK_FAIL_WARNING)])
     if resolved.mode == "gamma":
-        warnings.append("Γ 点算例只能得到所有周期镜像之和，小晶胞的单根键强度不可靠；大晶胞或分子不受影响")
+        warnings.append(tr("Γ 点算例只能得到所有周期镜像之和，小晶胞的单根键强度不可靠；大晶胞或分子不受影响"))
     try:
         envs = environments(sess, elements, tol)
     except MinimalBasisError as exc:
-        raise CLIError("invalid_value", str(exc), hint="去掉 --basis minimal 即用默认的 AO 表象")
+        raise CLIError("invalid_value", str(exc), hint=tr("去掉 --basis minimal 即用默认的 AO 表象"))
     except ValueError as exc:
         raise CLIError("invalid_value", str(exc))
     rows = environment_rows(envs)
@@ -114,10 +115,10 @@ def run_env(path, *, elements=None, tol=0.25, basis="ao", gauge="ecov", ref="aut
     files = []
     if out:
         api._ensure_not_input([out], api._session_input_paths(sess))
-        files.append(api._file_entry(write_environment_csv(out, rows), "environment_csv", "配位环境与描述符表 CSV"))
+        files.append(api._file_entry(write_environment_csv(out, rows), "environment_csv", tr("配位环境与描述符表 CSV")))
     return {"data": {"energy_zero_eV": sess.eref, "energy_zero_note": sess.eref_note, "basis": basis,
                      "checks": checks, "checks_passed": passed, "environments": rows, "band_centers": centers,
-                     "band_center_window_eV": list(window), "definitions": DEFINITIONS},
+                     "band_center_window_eV": list(window), "definitions": tr_all(DEFINITIONS)},
             "files": files, "warnings": api._dedupe_warnings(warnings + notes), "_session": sess}
 
 
@@ -125,27 +126,27 @@ def run_compare(paths, *, labels=None, dmin=None, dmax=None, elements=None, basi
                 bin_width=0.05, out=None, plot=None, quantity="minus_icohp", progress=None):
     """Bond strengths of several calculations side by side, with warnings when their settings differ."""
     if len(paths) < 2:
-        raise CLIError("usage", "至少要给 2 个算例")
+        raise CLIError("usage", tr("至少要给 2 个算例"))
     if elements and len(elements) > 2:
-        raise CLIError("usage", f"--elements 最多接受 2 个元素符号，实际给了 {len(elements)} 个")
+        raise CLIError("usage", tr("--elements 最多接受 2 个元素符号，实际给了 {0} 个", len(elements)))
     if None not in (dmin, dmax) and not 0 <= dmin < dmax:
-        raise CLIError("invalid_value", f"--auto 距离范围无效: {dmin} {dmax}（需满足 0 <= dmin < dmax）")
+        raise CLIError("invalid_value", tr("--auto 距离范围无效: {0} {1}（需满足 0 <= dmin < dmax）", dmin, dmax))
     try:
         cmp = compare_paths(paths, labels, dmin, dmax, elements, _settings(basis, gauge, None), periodic, bin_width, progress)
     except MinimalBasisError as exc:
-        raise CLIError("invalid_value", str(exc), hint="去掉 --basis minimal 即用默认的 AO 表象")
+        raise CLIError("invalid_value", str(exc), hint=tr("去掉 --basis minimal 即用默认的 AO 表象"))
     except ValueError as exc:
         raise CLIError("invalid_value", str(exc))
     files = []
     if out:
-        files.append(api._file_entry(cmp.write_table(out), "compare_csv", "多算例比较表 CSV"))
+        files.append(api._file_entry(cmp.write_table(out), "compare_csv", tr("多算例比较表 CSV")))
     if plot:
         from matplotlib.backends.backend_agg import FigureCanvasAgg
         fig = cmp.plot(quantity)
         FigureCanvasAgg(fig)
         Path(plot).parent.mkdir(parents=True, exist_ok=True)
         fig.savefig(plot, dpi=300, bbox_inches="tight")
-        files.append(api._file_entry(plot, "plot_png", "多算例比较图"))
+        files.append(api._file_entry(plot, "plot_png", tr("多算例比较图")))
     return {"data": cmp.to_dict(), "files": files, "warnings": api._dedupe_warnings(cmp.warnings), "_comparison": cmp}
 
 
@@ -156,14 +157,14 @@ def run_bands(path, *, kpath=None, groups=None, bonds=None, basis="auto", method
     from . import bands as bs
     from .plotting import PlotStyle, apply_rc
     if emax <= emin:
-        raise CLIError("invalid_value", f"--emax 必须大于 --emin: {emin} {emax}")
+        raise CLIError("invalid_value", tr("--emax 必须大于 --emin: {0} {1}", emin, emax))
     if not 0.001 <= spacing <= 1:
-        raise CLIError("invalid_value", f"--spacing 应在 0.001 到 1 之间 (1/Å): {spacing}")
+        raise CLIError("invalid_value", tr("--spacing 应在 0.001 到 1 之间 (1/Å): {0}", spacing))
     resolved = api.resolve_input(path, ks_dir=ks_dir)
     sess = api._load_session(resolved, settings=_settings("ao", "ecov", ref), periodic=periodic, progress=progress)
     st = sess.system.structure
     checks, passed = api._checks_payload(sess.system.checks)
-    warnings = list(resolved.warnings or []) + sess.notes + ([] if passed else [api._CHECK_FAIL_WARNING])
+    warnings = list(resolved.warnings or []) + sess.notes + ([] if passed else [tr(api._CHECK_FAIL_WARNING)])
     ref_bands = None
     try:
         if reference:
@@ -181,7 +182,7 @@ def run_bands(path, *, kpath=None, groups=None, bonds=None, basis="auto", method
                 basis = "minimal"
             except MinimalBasisError as exc:
                 basis = "ao"
-                warnings.append(f"不能用最小基组（{exc}），成分和 COHP 改用原来的基组")
+                warnings.append(tr("不能用最小基组（{0}），成分和 COHP 改用原来的基组", exc))
         res = bs.compute_bands(sess, kp, basis, groups, picked, method, progress)
         compare = compare_reference(sess, bs, ref_bands, method) if ref_bands is not None else None
     except (MinimalBasisError, ValueError) as exc:
@@ -189,9 +190,9 @@ def run_bands(path, *, kpath=None, groups=None, bonds=None, basis="auto", method
     files = []
     if out:
         api._ensure_not_input([Path(out) / f"{prefix}_bands.csv"], api._session_input_paths(sess))
-        names = {"projected": ("bands_projected_csv", "每条能带的轨道成分和 −COHP"), "ticks": ("bands_ticks_csv", "高对称点位置")}
+        names = {"projected": ("bands_projected_csv", tr("每条能带的轨道成分和 −COHP")), "ticks": ("bands_ticks_csv", tr("高对称点位置"))}
         for f in bs.write_bands_csv(out, prefix, res, emin, emax):
-            kind, text = names.get(f.stem.rsplit("_", 1)[-1], ("bands_csv", "能带（每列一条）"))
+            kind, text = names.get(f.stem.rsplit("_", 1)[-1], ("bands_csv", tr("能带（每列一条）")))
             files.append(api._file_entry(f, kind, text))
         if plot:
             from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -204,7 +205,7 @@ def run_bands(path, *, kpath=None, groups=None, bonds=None, basis="auto", method
                 bs.draw_bands(fig, res, PlotStyle(xmin=emin, xmax=emax), color_by, name)
                 f = Path(out) / f"{prefix}_bands{tag}.png"
                 fig.savefig(f, dpi=300, bbox_inches="tight")
-                files.append(api._file_entry(f, "plot_png", "能带图" + (f"（{name[0]} 的 −COHP）" if name else "（轨道成分）")))
+                files.append(api._file_entry(f, "plot_png", tr("能带图") + (tr("（{0} 的 −COHP）", name[0]) if name else tr("（轨道成分）"))))
     data = {"energy_zero_eV": res.eref, "energy_zero_note": res.eref_note, "checks": checks, "checks_passed": passed,
             "mesh": list(sess.system.mesh.mesh), "basis": res.basis, "interpolation": res.method,
             "estimated_error_eV": res.error, "n_points": len(kp.x), "n_bands": int(res.energies.shape[2]),
@@ -220,7 +221,7 @@ def compare_reference(sess, bs, ref, method="auto"):
     import numpy as np
     pts, e_ref = ref
     if len(e_ref) != sess.system.ns:
-        raise ValueError(f"能带文件有 {len(e_ref)} 个自旋通道，算例有 {sess.system.ns} 个")
+        raise ValueError(tr("能带文件有 {0} 个自旋通道，算例有 {1} 个", len(e_ref), sess.system.ns))
     res = bs.compute_bands(sess, bs.KPath(pts, np.arange(len(pts), dtype=float), []), "ao", [], {}, method)
     d = []
     for s in range(sess.system.ns):

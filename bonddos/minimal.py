@@ -30,6 +30,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .i18n import tr
 from .mokp import MOKPError
 
 SPILL_WARN = 0.05            # share of the electrons outside the minimal basis
@@ -58,7 +59,7 @@ def isqrt(M, floor=0.0):
     w, V = np.linalg.eigh(0.5 * (M + M.conj().T))
     w = np.maximum(w, floor) if floor else w
     if w.min() <= 0:
-        raise MinimalBasisError("最小基组投影失败：投影后的轨道线性相关")
+        raise MinimalBasisError(tr("最小基组投影失败：投影后的轨道线性相关"))
     return (V / np.sqrt(w)) @ V.conj().T
 
 
@@ -93,8 +94,8 @@ def match_basis(system):
         key = f"{a.element.capitalize()} {int(round(a.z_eff))}"
         cands = table.get(key)
         if not cands:
-            raise MinimalBasisError(f"最小基组投影不支持 {a.element}（价电子数 {a.z_eff:g}）：没有对应的 SZV-MOLOPT 参考轨道。"
-                                    "请改用 AO 或 Löwdin 表象")
+            raise MinimalBasisError(tr("最小基组投影不支持 {0}（价电子数 {1:g}）：没有对应的 SZV-MOLOPT 参考轨道。"
+                                    "请改用 AO 或 Löwdin 表象", a.element, a.z_eff))
         sh = _onsite_shells(system, i, onsite[i])
         best = None
         for e in cands:
@@ -104,12 +105,12 @@ def match_basis(system):
             if best is None or dev < best[1] - 1e-5:
                 best = (e, dev)
         if best is None or best[1] > MATCH_MAX:
-            why = "壳层数和 CP2K 自带的 MOLOPT 基组都不同" if best is None else f"最接近的是 {best[0]['name']}，偏差 {best[1]:.2f}"
-            raise MinimalBasisError(f"认不出 {a.element} 用的基组（{why}）。最小基组投影只支持 MOLOPT 系列基组；"
-                                    "k 点很少的小晶胞也可能认不出。请改用 AO 或 Löwdin 表象")
+            why = tr("壳层数和 CP2K 自带的 MOLOPT 基组都不同") if best is None else tr("最接近的是 {0}，偏差 {1:.2f}", best[0]['name'], best[1])
+            raise MinimalBasisError(tr("认不出 {0} 用的基组（{1}）。最小基组投影只支持 MOLOPT 系列基组；"
+                                    "k 点很少的小晶胞也可能认不出。请改用 AO 或 Löwdin 表象", a.element, why))
         if best[0]["q"] < QUALITY_MIN:
-            raise MinimalBasisError(f"{a.element} 的基组 {best[0]['name']} 只能描述参考原子轨道的 {best[0]['q'] * 100:.0f}%，"
-                                    "不能做最小基组投影")
+            raise MinimalBasisError(tr("{0} 的基组 {1} 只能描述参考原子轨道的 {2:.0f}%，"
+                                    "不能做最小基组投影", a.element, best[0]['name'], best[0]['q'] * 100))
         cache[i] = best
         out.append(best)
     return out
@@ -190,9 +191,9 @@ def minimal_system(system, scheme="linear", progress=None, reference=None):
     reference: (B, atom, shell, l, m) as returned by ``reference_orbitals``, instead of the built-in table.
     """
     if scheme not in SCHEMES:
-        raise ValueError(f"未知的投影方案: {scheme!r}")
+        raise ValueError(tr("未知的投影方案: {0!r}", scheme))
     if not system.has_S:
-        raise MinimalBasisError("最小基组投影需要重叠矩阵 S(k)（MO_KP 需 AO_EXPORT_TYPE OVERLAP_MATRIX）")
+        raise MinimalBasisError(tr("最小基组投影需要重叠矩阵 S(k)（MO_KP 需 AO_EXPORT_TYPE OVERLAP_MATRIX）"))
     matches = match_basis(system) if reference is None else []
     B, atom, shell, ls, ms = reference_orbitals(system, matches) if reference is None else reference
     d = system.d
@@ -205,7 +206,7 @@ def minimal_system(system, scheme="linear", progress=None, reference=None):
         for s in range(system.ns):
             n += 1
             if progress:
-                progress(n / (system.nk * system.ns), f"最小基组投影 k {k + 1}/{system.nk}")
+                progress(n / (system.nk * system.ns), tr("最小基组投影 k {0}/{1}", k + 1, system.nk))
             C, occ = system.C(k, s), system.occ(k, s)
             A = iao(S, C, occ / system.g, B, scheme)
             c = A.conj().T @ S @ C
@@ -238,12 +239,12 @@ def minimal_system(system, scheme="linear", progress=None, reference=None):
     for a, (e, dev) in zip(d.atoms, matches):
         names.setdefault(a.element, e["name"])
         if dev > MATCH_OK:
-            t = f"{a.element} 的基组按 {e['name']} 处理，但重叠偏差 {dev:.3f} 较大（k 点少的小晶胞会这样），请确认基组"
+            t = tr("{0} 的基组按 {1} 处理，但重叠偏差 {2:.3f} 较大（k 点少的小晶胞会这样），请确认基组", a.element, e['name'], dev)
             if t not in notes:
                 notes.append(t)
     if spill > SPILL_WARN:
-        notes.append(f"最小基组漏掉 {spill * 100:.1f}% 的电子（超过 {SPILL_WARN * 100:.0f}%）：这个体系的价电子不能用原子轨道很好地描述，"
-                     "COHP 和 COBI 只能作参考")
+        notes.append(tr("最小基组漏掉 {0:.1f}% 的电子（超过 {1:.0f}%）：这个体系的价电子不能用原子轨道很好地描述，"
+                     "COHP 和 COBI 只能作参考", spill * 100, SPILL_WARN * 100))
     out.minimal = {"scheme": scheme, "n_orbitals": nmin, "spilling": spill, "electrons_lost": float(lost.sum()),
                    "electrons": total, "max_state_loss": worst, "basis": names, "notes": notes,
                    "max_overlap_deviation": max((m[1] for m in matches), default=0.0)}

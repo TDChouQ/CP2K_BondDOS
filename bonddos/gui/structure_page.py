@@ -8,6 +8,7 @@ from PySide6.QtCore import QItemSelectionModel, QSize, Qt
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QFileDialog, QFrame,
                                QHBoxLayout, QLabel, QLineEdit, QPushButton, QSlider, QSplitter, QVBoxLayout, QWidget)
 
+from ..i18n import tr
 from ..kspace import Structure
 from ..structure import (StructureScene, atom_distance, bond_text, build_scene, compress_indices,
                          cp2k_list, norm_symbol, read_structure_file)
@@ -50,7 +51,7 @@ class StructurePage(QWidget):
         # ---------------- left: view + toolbar
         self.view = StructureView()
         self.view.selection_changed.connect(self._on_view_selection_changed)
-        self.measure_lbl = QLabel("提示：左键拖动旋转 · 右/中键拖动平移 · 滚轮缩放 · 单击选原子 · 双击空白复位 · Esc 清空")
+        self.measure_lbl = QLabel(tr("提示：左键拖动旋转 · 右/中键拖动平移 · 滚轮缩放 · 单击选原子 · 双击空白复位 · Esc 清空"))
         self.measure_lbl.setWordWrap(True)
         set_role(self.measure_lbl, "badge")
         self.view.status_message.connect(self.measure_lbl.setText)
@@ -64,7 +65,7 @@ class StructurePage(QWidget):
         self._preset_group = QButtonGroup(self)
         self._preset_group.setExclusive(True)
         self._preset_btns = {}
-        for text, preset in (("默认", "default"), ("沿 a", "a"), ("沿 b", "b"), ("沿 c", "c")):
+        for text, preset in ((tr("默认"), "default"), (tr("沿 a"), "a"), (tr("沿 b"), "b"), (tr("沿 c"), "c")):
             b = QPushButton(text)
             b.setCheckable(True)
             b.setChecked(preset == "default")
@@ -73,7 +74,7 @@ class StructurePage(QWidget):
             self._preset_btns[preset] = b
             seg_lay.addWidget(b)
 
-        b_reset = make_flat(QPushButton("复位"))
+        b_reset = make_flat(QPushButton(tr("复位")))
         b_reset.clicked.connect(lambda _=False: (self._preset_btns["default"].setChecked(True),
                                                  self.view.set_view_preset("default")))
 
@@ -82,12 +83,12 @@ class StructurePage(QWidget):
         tb1.addWidget(seg)
         tb1.addWidget(b_reset)
         tb1.addSpacing(4)
-        tb1.addWidget(QLabel("标签"))
-        self.lbl_mode = combo([("元素+编号", "elem_idx"), ("只编号", "idx"), ("不显示", "none")])
+        tb1.addWidget(QLabel(tr("标签")))
+        self.lbl_mode = combo([(tr("元素+编号"), "elem_idx"), (tr("只编号"), "idx"), (tr("不显示"), "none")])
         self.lbl_mode.setMinimumWidth(118)
         self.lbl_mode.currentIndexChanged.connect(lambda: self.view.set_label_mode(self.lbl_mode.currentData()))
         tb1.addWidget(self.lbl_mode)
-        b_png = QPushButton("导出图片…")
+        b_png = QPushButton(tr("导出图片…"))
         b_png.setIcon(ui_icon("export", TEXT_2, 16))
         b_png.setIconSize(QSize(16, 16))
         b_png.clicked.connect(self.export_png)
@@ -96,19 +97,19 @@ class StructurePage(QWidget):
 
         tb2 = QHBoxLayout()
         tb2.setSpacing(12)
-        self.chk_cell = QCheckBox("晶胞框")
+        self.chk_cell = QCheckBox(tr("晶胞框"))
         self.chk_cell.setChecked(True)
         self.chk_cell.toggled.connect(self.view.set_show_cell)
-        self.chk_bonds = QCheckBox("键")
+        self.chk_bonds = QCheckBox(tr("键"))
         self.chk_bonds.setChecked(True)
         self.chk_bonds.toggled.connect(self.view.set_show_bonds)
-        self.chk_images = QCheckBox("镜像原子")
+        self.chk_images = QCheckBox(tr("镜像原子"))
         self.chk_images.setChecked(True)
         self.chk_images.toggled.connect(self.view.set_show_images)
-        self.chk_axes = QCheckBox("坐标轴")
+        self.chk_axes = QCheckBox(tr("坐标轴"))
         self.chk_axes.setChecked(True)
         self.chk_axes.toggled.connect(self.view.set_show_axes)
-        self.chk_metal = QCheckBox("金属–金属键")
+        self.chk_metal = QCheckBox(tr("金属–金属键"))
         self.chk_metal.setChecked(False)
         self.chk_metal.toggled.connect(lambda _=False: self._rebuild_scene())
         for w in (self.chk_cell, self.chk_bonds, self.chk_images, self.chk_axes):
@@ -117,7 +118,7 @@ class StructurePage(QWidget):
         self.bond_scale.setMinimumWidth(78)
         self.bond_scale.setMaximumWidth(92)
         self.bond_scale.valueChanged.connect(lambda _=0.0: self._rebuild_scene())
-        tb2.addWidget(QLabel("原子大小"))
+        tb2.addWidget(QLabel(tr("原子大小")))
         self.size_slider = QSlider(Qt.Orientation.Horizontal)
         self.size_slider.setRange(40, 200)
         self.size_slider.setValue(100)
@@ -135,14 +136,14 @@ class StructurePage(QWidget):
         left_pane = card(layout=ll, margins=(14, 12, 14, 12), spacing=8)
 
         # ---------------- right: data + actions + atom table
-        self.info_lbl = QLabel("可在顶部读取 .mokp，或打开 .mokp / .xyz / .inp 结构文件。")
+        self.info_lbl = QLabel(tr("可在顶部读取 .mokp，或打开 .mokp / .xyz / .inp 结构文件。"))
         self.info_lbl.setWordWrap(True)
         set_role(self.info_lbl, "hint")
         self.mismatch_lbl = QLabel("")
         self.mismatch_lbl.setWordWrap(True)
         set_role(self.mismatch_lbl, "error")
         self.mismatch_lbl.setVisible(False)
-        b_open = QPushButton("打开结构文件（.mokp / .xyz / .inp）…")
+        b_open = QPushButton(tr("打开结构文件（.mokp / .xyz / .inp）…"))
         b_open.setIcon(ui_icon("folder", TEXT_2, 16))
         b_open.setIconSize(QSize(16, 16))
         b_open.clicked.connect(self.open_structure_file)
@@ -153,7 +154,7 @@ class StructurePage(QWidget):
         dl.addWidget(b_open)
         crit = QHBoxLayout()
         crit.setSpacing(8)
-        crit.addWidget(QLabel("成键阈值"))
+        crit.addWidget(QLabel(tr("成键阈值")))
         crit.addWidget(self.bond_scale)
         crit.addSpacing(8)
         crit.addWidget(self.chk_metal)
@@ -162,30 +163,30 @@ class StructurePage(QWidget):
 
         self.sel_edit = QLineEdit()
         self.sel_edit.setReadOnly(True)
-        self.sel_edit.setPlaceholderText("点击左侧原子或下方列表")
-        self.b_copy = QPushButton("复制")
+        self.sel_edit.setPlaceholderText(tr("点击左侧原子或下方列表"))
+        self.b_copy = QPushButton(tr("复制"))
         self.b_copy.setEnabled(False)
-        self.b_copy.clicked.connect(lambda: self._copy_text(self.sel_edit.text(), "原子编号"))
+        self.b_copy.clicked.connect(lambda: self._copy_text(self.sel_edit.text(), tr("原子编号")))
 
         self.cp2k_list_edit = QLineEdit()
         self.cp2k_list_edit.setReadOnly(True)
-        self.cp2k_list_edit.setPlaceholderText("LIST 1..4 9（用于 &LDOS / &KIND）")
-        self.b_copy_list = QPushButton("复制")
+        self.cp2k_list_edit.setPlaceholderText(tr("LIST 1..4 9（用于 &LDOS / &KIND）"))
+        self.b_copy_list = QPushButton(tr("复制"))
         self.b_copy_list.setEnabled(False)
         self.b_copy_list.clicked.connect(lambda: self._copy_text(self.cp2k_list_edit.text(), "CP2K LIST"))
 
-        self.b_clear = make_flat(QPushButton("清空"))
+        self.b_clear = make_flat(QPushButton(tr("清空")))
         self.b_clear.setEnabled(False)
         self.b_clear.clicked.connect(self.view.clear_selection)
 
-        self.b_add_bond = QPushButton("→ 加为 COHP 键")
+        self.b_add_bond = QPushButton(tr("→ 加为 COHP 键"))
         self.b_add_bond.setObjectName("primary")
         self.b_add_bond.setEnabled(False)
         self.b_add_bond.clicked.connect(self.send_to_cohp)
 
-        self.group_name = QLineEdit("组1")
+        self.group_name = QLineEdit(tr("组1"))
         self.group_name.setMaximumWidth(95)
-        self.b_add_group = QPushButton("→ 加为 PDOS 原子组")
+        self.b_add_group = QPushButton(tr("→ 加为 PDOS 原子组"))
         self.b_add_group.setEnabled(False)
         self.b_add_group.clicked.connect(self.send_to_pdos)
 
@@ -193,7 +194,7 @@ class StructurePage(QWidget):
         al.setSpacing(8)
         h1 = QHBoxLayout()
         h1.setSpacing(6)
-        h1.addWidget(QLabel("已选原子"))
+        h1.addWidget(QLabel(tr("已选原子")))
         h1.addWidget(self.sel_edit, 1)
         h1.addWidget(self.b_copy)
         h1.addWidget(self.b_clear)
@@ -207,7 +208,7 @@ class StructurePage(QWidget):
         al.addWidget(self.b_add_bond)
         h2 = QHBoxLayout()
         h2.setSpacing(6)
-        h2.addWidget(QLabel("组名"))
+        h2.addWidget(QLabel(tr("组名")))
         h2.addWidget(self.group_name)
         h2.addWidget(self.b_add_group, 1)
         al.addLayout(h2)
@@ -216,7 +217,7 @@ class StructurePage(QWidget):
         self.elem_bar.setContentsMargins(0, 0, 0, 0)
         self.elem_bar.setSpacing(6)
         self.elem_bar.addStretch(1)
-        self.atom_table = make_table(["编号", "元素", "a", "b", "c"], stretch_last=False)
+        self.atom_table = make_table([tr("编号"), tr("元素"), "a", "b", "c"], stretch_last=False)
         self.atom_table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.atom_table.itemSelectionChanged.connect(self._on_table_selection_changed)
 
@@ -229,9 +230,9 @@ class StructurePage(QWidget):
         rl = QVBoxLayout(right_content)
         rl.setContentsMargins(0, 0, 4, 0)
         rl.setSpacing(12)
-        rl.addWidget(group("结构数据", dl))
-        rl.addWidget(group("选区与一键发送", al))
-        rl.addWidget(group("原子列表（编号与文件顺序一致）", tl), 1)
+        rl.addWidget(group(tr("结构数据"), dl))
+        rl.addWidget(group(tr("选区与一键发送"), al))
+        rl.addWidget(group(tr("原子列表（编号与文件顺序一致）"), tl), 1)
         right_pane = side_panel(right_content, min_width=360, max_width=400)
 
         split = QSplitter(Qt.Orientation.Horizontal)
@@ -252,7 +253,7 @@ class StructurePage(QWidget):
             return
         st = self.session.system.structure
         raw_src = self.session.inputs.get("mokp") or self.session.inputs.get("gamma_dir") or ""
-        name = Path(raw_src).name or "已加载体系"
+        name = Path(raw_src).name or tr("已加载体系")
         self._mismatch = False
         self.mismatch_lbl.setVisible(False)
         self._load_raw_structure(st.cell, st.atoms, st.periodic, name, structure_obj=st)
@@ -260,9 +261,9 @@ class StructurePage(QWidget):
     def open_structure_file(self):
         p, _ = QFileDialog.getOpenFileName(
             self,
-            "打开结构文件",
+            tr("打开结构文件"),
             last_dir(),
-            "结构文件 (*.mokp *.xyz *.inp *.restart);;MO_KP (*.mokp);;XYZ (*.xyz);;CP2K 输入 (*.inp *.restart);;所有文件 (*)",
+            tr("结构文件 (*.mokp *.xyz *.inp *.restart);;MO_KP (*.mokp);;XYZ (*.xyz);;CP2K 输入 (*.inp *.restart);;所有文件 (*)"),
         )
         if not p:
             return
@@ -270,7 +271,7 @@ class StructurePage(QWidget):
         try:
             cell, atoms, periodic = read_structure_file(p)
         except Exception as e:
-            error_box(self, "读取结构失败", str(e))
+            error_box(self, tr("读取结构失败"), str(e))
             return
         self.load_external_structure(cell, atoms, periodic, Path(p).name)
 
@@ -284,10 +285,10 @@ class StructurePage(QWidget):
                 mismatch = True
         self._mismatch = mismatch
         if mismatch:
-            msg = "该结构与已读入的 .mokp 原子顺序不一致，编号不能用于本次分析"
+            msg = tr("该结构与已读入的 .mokp 原子顺序不一致，编号不能用于本次分析")
             self.mismatch_lbl.setText(f"⚠ {msg}")
             self.mismatch_lbl.setVisible(True)
-            error_box(self, "原子顺序不一致", msg)
+            error_box(self, tr("原子顺序不一致"), msg)
         else:
             self.mismatch_lbl.setVisible(False)
 
@@ -295,8 +296,8 @@ class StructurePage(QWidget):
         if cell is not None and np.asarray(cell).shape == (3, 3) and abs(float(np.linalg.det(cell))) > 1e-12:
             st_obj = Structure(cell, atoms, periodic)
         self._load_raw_structure(cell, atoms, periodic, source_name, structure_obj=st_obj)
-        self.log(f"[结构] 已打开 {source_name}（{len(atoms)} 原子）")
-        self.status(f"已加载结构：{source_name}（{len(atoms)} 原子）")
+        self.log(tr("[结构] 已打开 {0}（{1} 原子）", source_name, len(atoms)))
+        self.status(tr("已加载结构：{0}（{1} 原子）", source_name, len(atoms)))
 
     def _load_raw_structure(self, cell, atoms, periodic, source_name: str, structure_obj: Structure | None = None):
         self._raw_cell = None if cell is None else np.asarray(cell, dtype=float)
@@ -338,15 +339,15 @@ class StructurePage(QWidget):
         n_img = len(self._scene.atoms) - self._scene.n_home
         extra = ""
         if self._scene.n_home > 300:
-            extra = f"<br><span style='color:{TEXT_2}'>原子数超过 300，已默认隐藏标签（可在上方手动开启）</span>"
+            extra = tr("<br><span style='color:{0}'>原子数超过 300，已默认隐藏标签（可在上方手动开启）</span>", TEXT_2)
         elif not self._scene.has_cell:
-            extra = f"<br><span style='color:{TEXT_2}'>无晶胞信息：按孤立分子显示</span>"
+            extra = tr("<br><span style='color:{0}'>无晶胞信息：按孤立分子显示</span>", TEXT_2)
         gamma_tag = ""
         if self.session.system is not None and getattr(self.session.system, "is_gamma_only", False) and not self._mismatch:
-            gamma_tag = f" · <span style='color:{ACCENT}'>Γ 点模式</span>"
+            gamma_tag = tr(" · <span style='color:{0}'>Γ 点模式</span>", ACCENT)
         self.info_lbl.setText(
-            f"<b>{self._source_name}</b> · {formula}{gamma_tag}<br>"
-            f"原胞 {self._scene.n_home} 原子，镜像 {n_img} 个，成键 {len(self._scene.bonds)} 根{extra}"
+            tr("<b>{0}</b> · {1}{2}<br>"
+            "原胞 {3} 原子，镜像 {4} 个，成键 {5} 根{6}", self._source_name, formula, gamma_tag, self._scene.n_home, n_img, len(self._scene.bonds), extra)
         )
         if reset_camera:
             self._fill_atom_table()
@@ -380,7 +381,7 @@ class StructurePage(QWidget):
         if not elements:
             self.elem_bar.addStretch(1)
             return
-        self.elem_bar.addWidget(QLabel("全选:"))
+        self.elem_bar.addWidget(QLabel(tr("全选:")))
         for el in elements[:8]:
             b = QPushButton(el)
             b.setProperty("chip", True)
@@ -450,10 +451,10 @@ class StructurePage(QWidget):
         txt = txt.strip()
         if txt:
             QApplication.clipboard().setText(txt)
-            self.status(f"已复制{label}: {txt}")
+            self.status(tr("已复制{0}: {1}", label, txt))
 
     def copy_selection(self):
-        self._copy_text(self.sel_edit.text(), "原子编号")
+        self._copy_text(self.sel_edit.text(), tr("原子编号"))
 
     def send_to_cohp(self):
         if self._mismatch:
@@ -465,22 +466,22 @@ class StructurePage(QWidget):
         is_gamma = bool(self.session.system is not None and getattr(self.session.system, "is_gamma_only", False))
         if is_gamma:
             if a0.index == a1.index:
-                error_box(self, "无法生成键定义", "Γ 点模式使用 PAIR（同一原子编号不能和自身构成 PAIR 键）")
+                error_box(self, tr("无法生成键定义"), tr("Γ 点模式使用 PAIR（同一原子编号不能和自身构成 PAIR 键）"))
                 return
             txt = f"{a0.index} {a1.index} PAIR"
         else:
             try:
                 txt = bond_text(a0.index, a0.shift, a1.index, a1.shift, structure=self._structure)
             except Exception as e:
-                error_box(self, "无法生成键定义", str(e))
+                error_box(self, tr("无法生成键定义"), str(e))
                 return
         dist = atom_distance(a0.pos, a1.pos)
         added = self.cohp_page.append_bond_text(txt)
         if added:
-            self.log(f"[结构→COHP] 添加键: {txt} (d = {dist:.4f} Å)")
-            self.status(f"已添加 COHP 键: {txt}（键长 {dist:.4f} Å）")
+            self.log(tr("[结构→COHP] 添加键: {0} (d = {1:.4f} Å)", txt, dist))
+            self.status(tr("已添加 COHP 键: {0}（键长 {1:.4f} Å）", txt, dist))
         else:
-            self.status(f"COHP 键已存在: {txt}（键长 {dist:.4f} Å）")
+            self.status(tr("COHP 键已存在: {0}（键长 {1:.4f} Å）", txt, dist))
 
     def send_to_pdos(self):
         if self._mismatch:
@@ -489,27 +490,27 @@ class StructurePage(QWidget):
         if not atoms:
             return
         sel_text = compress_indices([a.index for a in atoms])
-        name = self.group_name.text().strip() or f"组{self._group_counter}"
+        name = self.group_name.text().strip() or tr("组{0}", self._group_counter)
         line = f"{name}: {sel_text}"
         self.pop_page.append_group_line(line)
-        self.log(f"[结构→PDOS] 添加原子组: {line}")
-        self.status(f"已添加 PDOS 原子组: {line}")
-        if name == f"组{self._group_counter}":
+        self.log(tr("[结构→PDOS] 添加原子组: {0}", line))
+        self.status(tr("已添加 PDOS 原子组: {0}", line))
+        if name == tr("组{0}", self._group_counter):
             self._group_counter += 1
-            self.group_name.setText(f"组{self._group_counter}")
+            self.group_name.setText(tr("组{0}", self._group_counter))
 
     def export_png(self):
         if self._scene is None:
             return
-        p, _ = QFileDialog.getSaveFileName(self, "导出结构图片", str(Path(last_dir()) / "structure.png"),
+        p, _ = QFileDialog.getSaveFileName(self, tr("导出结构图片"), str(Path(last_dir()) / "structure.png"),
                                            "PNG (*.png)")
         if not p:
             return
         remember_dir(p)
         if self.view.save_png(p):
-            self.status(f"已导出结构图: {p}")
+            self.status(tr("已导出结构图: {0}", p))
         else:
-            error_box(self, "导出失败", f"无法写入文件: {p}")
+            error_box(self, tr("导出失败"), tr("无法写入文件: {0}", p))
 
     # ------------------------------------------------------------------ COHP result highlight
     def set_highlighted_bond(self, bond):

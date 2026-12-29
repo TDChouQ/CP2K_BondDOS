@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from .dosfiles import DosData, read_dos_file
+from .i18n import tr
 from .spectra import broaden, make_grid, curve_descriptors, stick_descriptors, cumulative_trapz
 
 
@@ -61,8 +62,8 @@ class DosProject:
             if not vals:
                 continue
             if max(vals) - min(vals) > 1e-4:
-                msg = (f"两个自旋通道的费米能（无展宽时为各自的 HOCO）不同（{min(vals):.3f} / {max(vals):.3f} eV）："
-                       "CP2K 的展宽曲线统一以较高者为零点，这里两个自旋也统一用它")
+                msg = (tr("两个自旋通道的费米能（无展宽时为各自的 HOCO）不同（{0:.3f} / {1:.3f} eV）："
+                       "CP2K 的展宽曲线统一以较高者为零点，这里两个自旋也统一用它", min(vals), max(vals)))
                 if msg not in self.notes:
                     self.notes.append(msg)
             for d in lst:
@@ -106,7 +107,7 @@ class DosProject:
         for d in items:
             e = d.energies_relative_to(opt.reference)
             if e is None:
-                warn.append(f"{d.name}: 文件中没有 {opt.reference.upper()} 参考能级，按文件原能量零点显示")
+                warn.append(tr("{0}: 文件中没有 {1} 参考能级，按文件原能量零点显示", d.name, opt.reference.upper()))
                 e = d.energy.copy()
             e = e + opt.shift
             for ch in opt.channels:
@@ -127,7 +128,7 @@ class DosProject:
                     grid = make_grid(e.min() - 6 * max(fw, opt.de), e.max() + 6 * max(fw, opt.de), opt.de)
                     curve = broaden(e, y, grid, fw, opt.shape, opt.mixing)
                     out.append(Series(d.label, d.spin, grid, curve, d.name, ch, d.kind, sticks=(e, y),
-                                      note="原始 .dos 直方图（Density 为归一化态分数）"))
+                                      note=tr("原始 .dos 直方图（Density 为归一化态分数）")))
                 else:
                     yy = y
                     if opt.occupied and "occupied" in d.channels and ch == "total":
@@ -158,7 +159,7 @@ class DosProject:
             out = res
         if opt.integrate:
             out = [Series(s.name, s.spin, s.x, cumulative_trapz(s.x, s.y), s.source, s.channel, s.kind, None,
-                          "累计积分 (IDOS)") for s in out]
+                          tr("累计积分 (IDOS)")) for s in out]
         return out, warn
 
     # ------------------------------------------------------------------ statistics
@@ -168,10 +169,10 @@ class DosProject:
         for s in series:
             if s.sticks is not None:
                 d = stick_descriptors(s.sticks[0], s.sticks[1], emin, emax)
-                basis = "离散态"
+                basis = tr("离散态")
             else:
                 d = curve_descriptors(s.x, s.y, emin, emax)
-                basis = "曲线"
+                basis = tr("曲线")
             rows.append({"name": s.name, "channel": s.channel, "spin": s.spin, "basis": basis, **d.as_dict()})
         return rows
 
@@ -186,7 +187,7 @@ def _common_grid(xs):
 def write_series_csv(path, series: list[Series], unit_factor=1.0):
     """Write all series on a common grid (interpolated, zero outside)."""
     if not series:
-        raise ValueError("没有可导出的曲线")
+        raise ValueError(tr("没有可导出的曲线"))
     x = _common_grid([s.x for s in series])
     cols = [x / unit_factor]
     head = ["Energy"]

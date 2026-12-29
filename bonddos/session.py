@@ -15,7 +15,9 @@ from . import __version__
 from .bonding import (BondingEngine, BondingOptions, BondResult, gauge_check, resolve_wrap_ambiguity,
                       QLABEL, default_grid)
 from .constants import FWHM_PER_SIGMA
+from .i18n import tr
 from .kspace import KSystem, load_system, Bond
+from .mokp import MissingData
 from .population import populations, gross_populations, kpoint_pdos, PDOSGroup
 from .spectra import make_grid
 from . import lobster
@@ -35,7 +37,7 @@ class BondRequest:
         """'1 2', '1 2 ALL', '1 2 -1 0 0', '1 2 PAIR', optional trailing 'ORB' to orbital-resolve."""
         toks = text.replace(",", " ").split()
         if len(toks) < 2:
-            raise ValueError(f"键定义至少需要两个原子编号: {text!r}")
+            raise ValueError(tr("键定义至少需要两个原子编号: {0!r}", text))
         a, b = int(toks[0]), int(toks[1])
         rest = [t.upper() for t in toks[2:]]
         resolve = False
@@ -53,7 +55,7 @@ class BondRequest:
             rest = rest[1:]
         if rest:
             if len(rest) != 3:
-                raise ValueError(f"晶格平移需要 3 个整数: {text!r}")
+                raise ValueError(tr("晶格平移需要 3 个整数: {0!r}", text))
             r = tuple(int(x) for x in rest)
             mode = "IMAGE"
         return BondRequest(a, b, r, allim, mode, resolve)
@@ -85,6 +87,7 @@ class BondSession:
         self.eref_note = ""
         self.gauge = {}
         self.notes = []
+        self.run_notes = []                                # the part of notes that belongs to the last compute()
         self.inputs = {}
         self.pop_m = None
         self.pop_l = None
@@ -101,7 +104,7 @@ class BondSession:
         self.notes = resolve_wrap_ambiguity(self.system)
         self.gauge = gauge_check(self.system)
         if progress:
-            progress(1.0, "数据加载完成")
+            progress(1.0, tr("数据加载完成"))
         self.update_reference()
         self.results = []
         self.pop_m = self.pop_l = None
@@ -120,9 +123,9 @@ class BondSession:
         self.system.validate(progress=(lambda f, t: progress(0.8 + 0.15 * f, t)) if progress else None)
         self.system.checks.extend(gamma_extra_checks(self.system))
         self.notes = resolve_wrap_ambiguity(self.system)
-        self.gauge = {"available": False, "reason": "Γ 点模式无多 k 点网格（所有键按 PAIR 合计）"}
+        self.gauge = {"available": False, "reason": tr("Γ 点模式无多 k 点网格（所有键按 PAIR 合计）")}
         if progress:
-            progress(1.0, "Γ 点数据加载完成")
+            progress(1.0, tr("Γ 点数据加载完成"))
         self.update_reference()
         self.results = []
         self.pop_m = self.pop_l = None
@@ -168,14 +171,14 @@ class BondSession:
     def _engine(self, progress=None):
         s = self.settings
         if s.basis not in ("ao", "lowdin", "minimal"):
-            raise ValueError(f"未知的 COHP_BASIS: {s.basis!r}（可选 AO | LOWDIN | MINIMAL）")
+            raise ValueError(tr("未知的 COHP_BASIS: {0!r}（可选 AO | LOWDIN | MINIMAL）", s.basis))
         if s.basis != "minimal":
             return BondingEngine(self.system, BondingOptions(s.basis, s.quantities, s.resolution, s.spins,
                                                              s.cohp_gauge, self.eref))
         # orthogonal orbitals: S = 1, so there is no gauge to choose and the overlap population is zero
         qs = tuple(q for q in s.quantities if q != "coop")
         if not qs:
-            raise ValueError("最小基组的轨道互相正交，没有 COOP：没有可计算的量，请选 COHP 或 COBI")
+            raise MissingData(tr("最小基组的轨道互相正交，没有 COOP：没有可计算的量，请选 COHP 或 COBI"))
         return BondingEngine(self.minimal_system(progress), BondingOptions("ao", qs, s.resolution, s.spins, "raw"))
 
     def build_bonds(self, requests: list[BondRequest], auto=None, progress=None):
@@ -209,24 +212,25 @@ class BondSession:
         self.update_reference()
         eng, bonds, resolve = self.build_bonds(requests, auto, progress)
         if not bonds:
-            raise ValueError("没有需要计算的键：请添加键或设置自动搜索的距离范围")
+            raise ValueError(tr("没有需要计算的键：请添加键或设置自动搜索的距离范围"))
         if len(bonds) > 3000:
-            raise ValueError(f"键数量过多 ({len(bonds)})，请缩小距离范围或限定元素")
+            raise ValueError(tr("键数量过多 ({0})，请缩小距离范围或限定元素", len(bonds)))
         self.engine = eng
-        self.notes = [n for n in self.notes if not n.startswith(("AO 表象的原始 COHP", "最小基组：", "最小基组漏掉"))
-                      and "的基组按" not in n]
+        self.notes = [n for n in self.notes if n not in self.run_notes]
+        self.run_notes = []
         if self.minimal_info:
-            self.notes += self.minimal_info["notes"]
+            self.run_notes += self.minimal_info["notes"]
             if "coop" in self.settings.quantities:
-                self.notes.append("最小基组：轨道互相正交，没有 COOP，已跳过")
+                self.run_notes.append(tr("最小基组：轨道互相正交，没有 COOP，已跳过"))
         if self.settings.basis == "ao" and "cohp" in eng.quantities and eng.gauge == "raw":
-            why = ("没有 S(k)（MO_KP 未用 AO_EXPORT_TYPE OVERLAP_MATRIX），COHP 规范只能退回 RAW。"
+            why = (tr("没有 S(k)（MO_KP 未用 AO_EXPORT_TYPE OVERLAP_MATRIX），COHP 规范只能退回 RAW。")
                    if eng.gauge_fallback else "")
-            self.notes.append(
-                "AO 表象的原始 COHP（COHP_GAUGE = RAW）：" + why +
-                "它依赖周期体系的势能零点（H→H+ΔS 时 ICOHP 改变 Δ·ICOOP），"
-                f"当前能量零点为 {self.eref:.2f} eV；异核键的 ICOHP 符号和大小可能没有化学意义。"
-                "推荐用默认的 COHP_GAUGE = ECOV（共价键能，平移不变）")
+            self.run_notes.append(
+                tr("AO 表象的原始 COHP（COHP_GAUGE = RAW）：") + why +
+                tr("它依赖周期体系的势能零点（H→H+ΔS 时 ICOHP 改变 Δ·ICOOP），"
+                "当前能量零点为 {0:.2f} eV；异核键的 ICOHP 符号和大小可能没有化学意义。"
+                "推荐用默认的 COHP_GAUGE = ECOV（共价键能，平移不变）", self.eref))
+        self.notes += self.run_notes
         self.results = eng.run(bonds, resolve, progress=progress, cancel=cancel)
         return self.results
 
@@ -252,7 +256,7 @@ class BondSession:
     # ---------------------------------------------------------- populations / pdos
     def compute_populations(self, progress=None):
         if not self.system.has_S:
-            raise ValueError("需要 S(k)（MO_KP AO_EXPORT_TYPE OVERLAP_MATRIX）")
+            raise ValueError(tr("需要 S(k)（MO_KP AO_EXPORT_TYPE OVERLAP_MATRIX）"))
         self.pop_m = populations(self.system, "mulliken", progress)
         self.pop_l = populations(self.system, "lowdin", progress)
         return self.pop_m, self.pop_l
@@ -430,7 +434,7 @@ class BondSession:
         if self.results:
             from .summary_text import method_text, summary_text
             p = folder / f"{prefix}_summary.txt"
-            p.write_text("【结果小结】\n" + summary_text(self) + "\n\n【方法段落】\n" + method_text(self) + "\n",
+            p.write_text(tr("【结果小结】\n") + summary_text(self) + tr("\n\n【方法段落】\n") + method_text(self) + "\n",
                          encoding="utf-8-sig")
             written.append(p)
         # report

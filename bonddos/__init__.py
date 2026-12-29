@@ -2,4 +2,4 @@
 
 __version__ = "1.6.1"
 APP_NAME = "CP2K BondDOS"
-APP_TITLE = "CP2K BondDOS · 态密度与成键分析"
+APP_TITLE = "CP2K BondDOS · 态密度与成键分析"          # shown through i18n.tr
