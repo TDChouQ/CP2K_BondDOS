@@ -217,6 +217,7 @@ python main.py charges tests/fixtures/real_cp2k_2026.2/MnO_fm_uks_3x3x3_smear --
 - **COHP**：原始 COHP 负值成键、正值反键；`minus_ICOHP_eV`（`= -ICOHP`）正值成键，单位 eV。AO 表象默认使用 `ecov`（共价键能规范，平移不变）。
 - **COOP**：正值成键、负值反键，单位 e。
 - **COBI**：正值成键键级（Löwdin 为 Wiberg 型，AO 为 Mayer 型）。
+- **和 LOBSTER 的定义差别**：JSON 和 CSV 里的 COHP、COOP 是 A→B 与 B→A 两个方向之和，等于 LOBSTER 定义的 2 倍；`*.lobster` 文件已除以 2。COBI 不需要换算。基组不同，换算后绝对值仍不能与 VASP+LOBSTER 直接比较。
 - **电荷与磁矩**：电荷 = `Z_eff - 总布居`；UKS 磁矩 = `up - down`。
 - **带隙**：`partial_occupation` 为 `true` 或 `gap_eV` 为负时，体系有部分占据（金属或用了展宽），`gap_eV` 不能当作带隙。上面 MnO 例子就是这种情况。
 - **键状态**：

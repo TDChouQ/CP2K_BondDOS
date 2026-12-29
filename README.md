@@ -10,7 +10,7 @@ CP2K BondDOS 是面向 CP2K 2026.2+ 的电子结构后处理软件（Windows 图
 | COBI / ICOBI 键级 | Löwdin 表象为 Wiberg 型（与 LOBSTER 定义一致），AO 表象为 Mayer 型 |
 | 电荷与布居 | Mulliken / Löwdin 原子电荷、UKS 磁矩、逐轨道布居（GROSSPOP） |
 | 原子分辨 k 点 PDOS | 由 MO_KP 直接投影到任意原子/原子组及 s/p/d/f、px/dxy…，**无需拆分 KIND** |
-| LOBSTER 格式导出（pymatgen、LobsterPy 实测可读） | COHPCAR / ICOHPLIST / COOPCAR / ICOOPLIST / COBICAR / ICOBILIST / CHARGE / GROSSPOP / DOSCAR.lobster + POSCAR，可直接给 pymatgen、LobsterPy |
+| LOBSTER 格式导出（pymatgen、LobsterPy 实测可读） | COHPCAR / ICOHPLIST / COOPCAR / ICOOPLIST / COBICAR / ICOBILIST / CHARGE / GROSSPOP / DOSCAR.lobster + POSCAR，可直接给 pymatgen、LobsterPy；COHP、COOP 按 LOBSTER 的单方向定义写出（CSV 的一半） |
 | 能带描述符 | 中心、宽度、偏度、峰度、填充率、费米能以下中心、上边缘（Hilbert 变换） |
 | 自动识别 k 网格 | 无需手填网格尺寸；支持偏移 MP 网格 |
 | 相位/混叠自检 | 重叠衰减判据检查周期镜像相位约定、±0.5 边界原子的回卷方向；给出 k 网格混叠指标 |
@@ -124,7 +124,7 @@ Linux 上 `pip install -r requirements-cli.txt`（只有 numpy、matplotlib，�
 
 ## 四、正确性
 
-* 自带 107 项自动测试（`python -m pytest tests -q`），其中 k 点 COHP/COOP/COBI 与独立的 Γ 点超胞实空间计算一致到 10⁻⁸，覆盖 AO/Löwdin、RKS/UKS、偏移网格、坐标平移不变性、轨道分解求和、LOBSTER 文件格式、Γ 点模式、AI JSON 命令行与更新检查。
+* 自带 118 项自动测试（`python -m pytest tests -q`），其中 k 点 COHP/COOP/COBI 与独立的 Γ 点超胞实空间计算一致到 10⁻⁸，覆盖 AO/Löwdin、RKS/UKS、偏移网格、坐标平移不变性、轨道分解求和、LOBSTER 文件格式、Γ 点模式、AI JSON 命令行与更新检查。
 * CP2K 文件格式按 v2026.2 源码（`kpoint_mo_dump.F`、`qs_scf_csr_write.F`、DBCSR `csr_write`、`qs_dos.F`、`qs_pdos.F`）核对；Fourier 相位与回卷约定按 `kpoint_methods.F`、`qs_neighbor_lists.F` 核对。
 * **已用真实 CP2K 2026.2 输出做端到端验证（v1.1.0）**：Si（RKS）、石墨烯（Fermi 展宽、二维 3×3×1）、铁磁 MnO（UKS、固定磁矩展宽、原子在晶胞外、O 恰在 0.5 边界）三个体系中，原胞 k 点 IMAGE 结果与等价 Γ 点超胞的 PAIR 结果一致到 10⁻⁷–10⁻⁸；Mulliken 电荷/磁矩、费米能与 CP2K 主输出一致。其中两个小算例（SZV 基组）作为回归样例放在 `tests/fixtures/real_cp2k_2026.2/`。
 

@@ -1,4 +1,8 @@
-"""Reader for CP2K 2026.2 ``&MO_KP`` (``.mokp``, CP2K_KPOINT_MO_DUMP Version 2.0) and KS CSR files.
+"""Reader for CP2K ``&MO_KP`` (``.mokp``, CP2K_KPOINT_MO_DUMP) and KS CSR files.
+
+Versions of the .mokp format: 2.0 (CP2K 2026.2); 2.1 (the overlap block holds the metric M(k) with
+C† M C = 1, which differs from S(k) for ultrasoft/PAW data); 2.2 (optional spinor block for spin-orbit
+coupling after the scalar data of each k point; skipped here with a warning).
 
 Format facts (CP2K v2026.2 ``kpoint_mo_dump.F`` / DBCSR ``csr_write``)
 * energies always Hartree; lengths Angstrom or Bohr (header); k in fractional reciprocal coordinates
@@ -21,6 +25,9 @@ from .constants import BOHR_ANG
 
 class MOKPError(ValueError):
     pass
+
+
+MOKP_TESTED = (2, 1)          # newest .mokp format version whose layout is supported completely
 
 
 @dataclass(eq=False)
@@ -166,6 +173,7 @@ def read_mokp(path, progress=None, keep_coefficients=True) -> MOKPData:
         buf = []
         sub = None
 
+    in_spinors = False
     with open(path, "r", encoding="utf-8", errors="replace") as fh:
         for line in fh:
             read_bytes += len(line)
@@ -178,6 +186,15 @@ def read_mokp(path, progress=None, keep_coefficients=True) -> MOKPData:
             if s.startswith("#"):
                 t = s[1:].strip()
                 tu = t.upper()
+                if tu.startswith("BEGIN_SPINOR"):         # format 2.2: spin-orbit spinors, not supported
+                    header["spinors"] = in_spinors = True
+                    continue
+                if tu.startswith("END_SPINOR"):
+                    in_spinors = False
+                    continue
+                if in_spinors and not tu.startswith(("BEGIN_KPOINT_SPIN", "BEGIN_OVERLAP", "END_OF_FILE")):
+                    continue
+                in_spinors = False
                 if tu.startswith("CP2K_KPOINT_MO_DUMP"):
                     header["version"] = t
                     continue
@@ -284,6 +301,8 @@ def read_mokp(path, progress=None, keep_coefficients=True) -> MOKPData:
                     continue
                 continue
             # data line
+            if in_spinors:
+                continue
             if section == "cell":
                 cell_rows.append([float(x) for x in s.split()[:3]])
                 if len(cell_rows) == 3:
@@ -343,6 +362,13 @@ def read_mokp(path, progress=None, keep_coefficients=True) -> MOKPData:
     missing = [(k + 1, s + 1) for k in range(data.nkp) for s in range(data.nspins) if (k, s) not in data.eig]
     if missing:
         raise MOKPError(f"缺少 k/自旋数据块: {missing[:6]}{' ...' if len(missing) > 6 else ''}")
+    ver = re.search(r"VERSION\s+(\d+)\.(\d+)", header.get("version", "").upper())
+    if ver and (int(ver[1]), int(ver[2])) > MOKP_TESTED:
+        data.warnings.append(f"这个 .mokp 的格式版本是 {ver[1]}.{ver[2]}，比本软件支持的 {MOKP_TESTED[0]}.{MOKP_TESTED[1]} 新，"
+                             "没有用这种文件测试过：请先看检查结果是否全部通过，并留意软件更新")
+    if header.get("spinors"):
+        data.warnings.append("文件里有自旋轨道耦合（SOC）的旋量数据，本软件还不支持，已跳过：下面所有结果只用不含 SOC 的标量轨道，"
+                             "不能当作含 SOC 的结果")
     if data.ao_export != "OVERLAP_MATRIX":
         data.warnings.append("MO_KP 未使用 AO_EXPORT_TYPE OVERLAP_MATRIX：没有 S(k)，COOP/COBI/Mulliken 和 PDOS 不可用")
     elif not data.has_overlap:
@@ -451,33 +477,47 @@ def diagnose_ks_folder(folder):
     return ["KS 文件夹里没有 .csr 文件：请在 CP2K 输入的 &DFT/&PRINT 中加入 &KS_CSR_WRITE ON 段"]
 
 
+_CSR_BLOCK = 4 << 20          # characters of text parsed at a time
+
+
 def read_csr(path, nao, triangle="FULL") -> np.ndarray:
-    """Read a DBCSR text CSR dump into a dense (nao, nao) complex matrix (Hartree)."""
+    """Read a DBCSR text CSR dump into a dense (nao, nao) matrix (Hartree).
+
+    Complex for files with an imaginary column, real for files without one (Gamma point).  The text is parsed
+    in blocks, so the peak memory stays close to the size of the matrix itself.
+    """
     path = Path(path)
+    m = None
+    ncol = 0
     with open(path, "r", encoding="utf-8", errors="replace") as fh:
-        text = fh.read()
-    lines = [ln for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith(("#", "!"))]
-    if not lines:
+        while True:
+            block = fh.readlines(_CSR_BLOCK)
+            if not block:
+                break
+            lines = [ln for ln in block if ln.strip() and not ln.lstrip().startswith(("#", "!"))]
+            if not lines:
+                continue
+            if m is None:
+                ncol = len(lines[0].split())
+                if ncol not in (3, 4):
+                    raise MOKPError(f"{path.name}: 每行应为 3 或 4 列（行 列 实部 [虚部]），实际 {ncol} 列；不支持 BINARY T")
+                m = np.zeros((nao, nao), dtype=complex if ncol == 4 else float)
+            arr = _to_floats(" ".join(lines))
+            if arr.size != ncol * len(lines):
+                raise MOKPError(f"{path.name}: 列数不一致，文件可能被截断")
+            arr = arr.reshape(-1, ncol)
+            r = arr[:, 0].astype(int) - 1
+            c = arr[:, 1].astype(int) - 1
+            if r.min() < 0 or c.min() < 0 or r.max() >= nao or c.max() >= nao:
+                raise MOKPError(f"{path.name}: 矩阵索引超出 AO 数 {nao}，KS 文件与 MO_KP 不是同一体系？")
+            m[r, c] = arr[:, 2] + 1j * arr[:, 3] if ncol == 4 else arr[:, 2]
+    if m is None:
         raise MOKPError(f"{path.name}: 空文件")
-    ncol = len(lines[0].split())
-    if ncol not in (3, 4):
-        raise MOKPError(f"{path.name}: 每行应为 3 或 4 列（行 列 实部 [虚部]），实际 {ncol} 列；不支持 BINARY T")
-    arr = _to_floats(" ".join(lines))
-    if arr.size % ncol:
-        raise MOKPError(f"{path.name}: 列数不一致，文件可能被截断")
-    arr = arr.reshape(-1, ncol)
-    r = arr[:, 0].astype(int) - 1
-    c = arr[:, 1].astype(int) - 1
-    if r.min() < 0 or c.min() < 0 or r.max() >= nao or c.max() >= nao:
-        raise MOKPError(f"{path.name}: 矩阵索引超出 AO 数 {nao}，KS 文件与 MO_KP 不是同一体系？")
-    m = np.zeros((nao, nao), dtype=complex)
-    vals = arr[:, 2] + (1j * arr[:, 3] if ncol == 4 else 0.0)
-    m[r, c] = vals
     upper = triangle.upper() == "UPPER"
     if not upper and nao > 1:
         # UPPER_TRIANGULAR T that was not declared: strictly lower triangle empty, upper triangle not
-        upper = (not np.any(np.tril(m, -1))) and bool(np.any(np.triu(m, 1)))
+        upper = not any(m[i, :i].any() for i in range(1, nao)) and any(m[i, i + 1:].any() for i in range(nao - 1))
     if upper:
-        low = np.tril_indices(nao, -1)
-        m[low] = np.conj(m.T[low])
+        for i in range(1, nao):
+            m[i, :i] = m[:i, i].conj()
     return m

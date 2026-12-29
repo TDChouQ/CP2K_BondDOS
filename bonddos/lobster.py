@@ -2,6 +2,9 @@
 
 The numbers are CP2K Gaussian-AO (or Löwdin) quantities, not LOBSTER projections; the first line of
 every file says so. Energies are relative to the chosen zero (E_F), like LOBSTER.
+
+COHP and COOP of this program sum both directions of a bond, A->B and B->A.  LOBSTER counts one direction,
+so the COHP/COOP files written here contain half of the program's values.  The COBI definitions agree.
 """
 from __future__ import annotations
 
@@ -13,18 +16,24 @@ from .constants import ELEMENTS, m_name_lobster, nominal_principal_n
 
 NOTE = "written by CP2K-BondDOS from CP2K Gaussian-AO data (not a LOBSTER projection)"
 
+# program value -> LOBSTER definition
+LOBSTER_FACTOR = {"COHP": 0.5, "COOP": 0.5, "COBI": 1.0}
+ONE_DIRECTION_NOTE = "one direction A->B as in LOBSTER, i.e. half of the values in the CSV and JSON files"
+
 
 def _atom_label(st, i):
     return f"{st.symbol(i)}{i}"
 
 
 def write_coxxcar(path, kind, energies, efermi_abs, bonds, curves, cumul, spins, structure):
-    """kind: COHP|COOP|COBI. curves[bi][s] / cumul[bi][s] arrays on `energies`.
+    """kind: COHP|COOP|COBI. curves[bi][s] / cumul[bi][s] arrays on `energies`, in the program's definition
+    (converted to LOBSTER's one-direction definition here).
 
     Column layout (LOBSTER): E, avg, iavg, (X_i, IX_i)... for spin 1, then the same for spin 2.
     """
     nb = len(bonds)
-    lines = [f"{kind}CAR.lobster {NOTE}",
+    f = LOBSTER_FACTOR[kind]
+    lines = [f"{kind}CAR.lobster {NOTE}" + (f"; {ONE_DIRECTION_NOTE}" if f != 1.0 else ""),
              f"{nb + 1:7d}{len(spins):8d}{len(energies):8d}{energies[0]:13.5f}{energies[-1]:13.5f}{efermi_abs:13.5f}",
              "Average"]
     for i, b in enumerate(bonds, 1):
@@ -33,16 +42,18 @@ def write_coxxcar(path, kind, energies, efermi_abs, bonds, curves, cumul, spins,
     for s in spins:
         avg = np.mean([curves[i][s] for i in range(nb)], axis=0) if nb else np.zeros_like(energies)
         iavg = np.mean([cumul[i][s] for i in range(nb)], axis=0) if nb else np.zeros_like(energies)
-        cols += [avg, iavg]
+        cols += [f * avg, f * iavg]
         for i in range(nb):
-            cols += [curves[i][s], cumul[i][s]]
+            cols += [f * curves[i][s], f * cumul[i][s]]
     data = np.column_stack(cols)
     body = "\n".join(" ".join(f"{x:.5f}" for x in row) for row in data)
     Path(path).write_text("\n".join(lines) + "\n" + body + "\n", encoding="utf-8")
 
 
 def write_icoxxlist(path, kind, bonds, integrals, spins, structure, nspin_total):
-    """integrals[i][s] per spin channel (restricted: total incl. spin degeneracy)."""
+    """integrals[i][s] per spin channel (restricted: total incl. spin degeneracy), in the program's definition
+    (converted to LOBSTER's one-direction definition here)."""
+    f = LOBSTER_FACTOR[kind]
     head = {"COHP": "ICOHP", "COOP": "ICOOP", "COBI": "ICOBI"}[kind]
     lines = []
     for s in spins:
@@ -51,7 +62,7 @@ def write_icoxxlist(path, kind, bonds, integrals, spins, structure, nspin_total)
         for i, b in enumerate(bonds, 1):
             t = b.r_raw
             lines.append(f"{i:7d}{_atom_label(structure, b.a):>8s}{_atom_label(structure, b.b):>8s}"
-                         f"{b.length:13.5f}{t[0]:5d}{t[1]:5d}{t[2]:5d}{integrals[i - 1][s]:13.5f}")
+                         f"{b.length:13.5f}{t[0]:5d}{t[1]:5d}{t[2]:5d}{f * integrals[i - 1][s]:13.5f}")
     Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 

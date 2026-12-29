@@ -311,6 +311,7 @@ k 点网格尺寸由程序从 `.mokp` 的 k 点列表自动识别，无需在 `c
 
 - raw COHP：**负值成键、正值反键**；图中默认画 −COHP（与 LOBSTER 图一致，成键为正），表中给出 −ICOHP。
 - COOP、COBI：正值成键。
+- COHP、COOP 是 A→B 和 B→A 两个方向之和，等于 LOBSTER 定义的 2 倍；导出的 `.lobster` 文件已换成 LOBSTER 的单方向定义。COBI 两者一致。
 - ICOHP（eV）、ICOOP（电子）、ICOBI（无量纲）由 CP2K 实际占据数对离散态精确求和，**与展宽、绘图能窗无关**，支持金属的分数占据。
 - 自旋极化时分别给出 up、down 与 total。
 

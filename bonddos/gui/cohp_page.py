@@ -199,6 +199,10 @@ class CohpPage(QWidget):
         self.summary.document().setDefaultStyleSheet(summary_css())
         self.results = make_table(["#", "键", "长度 (Å)", "R", "模式", "−ICOHP (eV)", "ICOOP", "ICOBI", "状态"],
                                   stretch_last=False)
+        for col, tip in ((5, "A→B 与 B→A 两个方向之和，等于 LOBSTER 定义的 2 倍；导出的 .lobster 文件已换成单方向"),
+                         (6, "A→B 与 B→A 两个方向之和，等于 LOBSTER 定义的 2 倍；导出的 .lobster 文件已换成单方向"),
+                         (7, "键级，定义与 LOBSTER 相同，不需要换算")):
+            self.results.horizontalHeaderItem(col).setToolTip(tip)
         self.results.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.results.itemSelectionChanged.connect(self.on_select)
         self.results.setSortingEnabled(False)
@@ -630,7 +634,9 @@ class CohpPage(QWidget):
         self.log("[COHP] 导出:\n  " + "\n  ".join(str(f) for f in files))
         info_box(self, "导出完成", f"已写出 {len(files)} 个文件到\n{d}\n\n"
                                 "包含 CSV 表格、JSON 报告，以及 COHPCAR/ICOHPLIST/COBICAR/ICOBILIST/"
-                                "COOPCAR/ICOOPLIST/CHARGE/GROSSPOP/DOSCAR.lobster 与 POSCAR。")
+                                "COOPCAR/ICOOPLIST/CHARGE/GROSSPOP/DOSCAR.lobster 与 POSCAR。\n\n"
+                                "CSV 和界面里的 COHP、COOP 是 A→B 与 B→A 两个方向之和；.lobster 文件按 LOBSTER 的"
+                                "定义只算一个方向，数值是它们的一半。COBI 两者相同。")
 
     def save_config(self):
         if self.session.system is None:

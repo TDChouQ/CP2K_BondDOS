@@ -453,6 +453,9 @@ class BondSession:
             "conventions": {
                 "COHP": "raw COHP, negative = bonding; -ICOHP positive = bonding; units eV",
                 "COOP": "positive = bonding; units electrons",
+                "directions": "COHP and COOP here and in the CSV files sum both directions of a bond (A->B and B->A), "
+                              "i.e. twice LOBSTER's definition; the *.lobster files contain half of these values "
+                              "(LOBSTER's definition). COBI has no such difference",
                 "COBI": "positive = bonding; Löwdin basis = Wiberg-type (LOBSTER-like), AO basis = Mayer-type",
                 "integrals": "sum_k w_k f_nk v_nk with CP2K occupations (independent of broadening/window)",
                 "spectra": "Gaussian/Lorentzian broadened with FWHM; restricted spectra include spin degeneracy 2",

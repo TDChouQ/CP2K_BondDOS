@@ -70,6 +70,8 @@ CONVENTIONS: dict[str, Any] = {
         "sign": "正值表示成键键级（Löwdin 为 Wiberg 型，AO 为 Mayer 型）",
         "unit": QUNIT["cobi"],
     },
+    "directions": "JSON 和 CSV 里的 COHP、COOP 是 A→B 与 B→A 两个方向之和，等于 LOBSTER 定义的 2 倍；"
+                  "*.lobster 文件已除以 2，与 LOBSTER 的定义相同。COBI 两者定义一致，不需要换算",
     "integrals": "Σ_k w_k f_nk v_nk（使用 CP2K 占据数，与展宽和能量窗口无关）",
     "energy_zero": "相对 energy_zero_eV（默认 auto：有部分占据时取费米能，否则取 HOCO/VBM）",
     "gap": "gap_eV = cbm_eV − vbm_eV；partial_occupation 为 true 或 gap_eV 为负时体系有部分占据（金属或展宽），不能当作带隙",
@@ -188,7 +190,8 @@ def _describe_export_file(path: str | Path) -> dict[str, str]:
     if nl.endswith("_report.json"):
         return _file_entry(p, "report_json", "完整分析报告 JSON")
     if nl.endswith(".lobster"):
-        return _file_entry(p, "lobster", f"LOBSTER 兼容文件 ({n})")
+        return _file_entry(p, "lobster", f"LOBSTER 兼容文件 ({n})" + (
+            "，数值已换成 LOBSTER 的单方向定义（CSV 的一半）" if "COHP" in n or "COOP" in n else ""))
     if n == "POSCAR":
         return _file_entry(p, "poscar", "晶体结构 POSCAR")
     if nl.endswith(".png"):
