@@ -13,7 +13,7 @@ for _name in ("seekpath", "spglib"):
     sk_hidden += _h
 
 datas = [
-    ("bonddos/data", "bonddos/data"),
+    ("LICENSE", "."), ("bonddos/data", "bonddos/data"),
     ("assets/app_icon.ico", "assets"),
     ("assets/app_icon.png", "assets"),
     ("assets/ui/*.png", "assets/ui"),

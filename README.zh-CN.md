@@ -61,4 +61,8 @@ cp2k-bonddos pdos run/ --group "Ni: Ni" --group "O: 3,4" --plot pdos.png
 
 `build_windows.bat` 生成图形界面程序，`build_linux.sh` 生成单文件命令行程序，都需要 Python 3.10 或更高版本。国内 pip 慢时，可先运行 `pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple`。
 
+## 许可证
+
+[MIT](LICENSE)：可以自由使用、修改和分发，保留版权声明即可。`bonddos/data/minimal_basis.json.gz` 里的系数由 [CP2K](https://github.com/cp2k/cp2k) 自带的 MOLOPT 基组文件计算得到。
+
 更新记录见 [CHANGELOG](CHANGELOG.md)，问题请提到 [issues](https://github.com/TDChouQ/CP2K_BondDOS/issues)。

@@ -17,7 +17,7 @@ excludes = ["tkinter", "scipy", "pandas", "IPython", "jupyter", "pytest", "PyQt5
             "bonddos.gui"]
 
 a = Analysis(["main.py"], pathex=["."], binaries=sk_bins,
-             datas=[("bonddos/data", "bonddos/data")] + sk_datas,
+             datas=[("LICENSE", "."), ("bonddos/data", "bonddos/data")] + sk_datas,
              hiddenimports=["matplotlib.backends.backend_agg"] + sk_hidden,
              hookspath=[], runtime_hooks=[], excludes=excludes, cipher=block_cipher, noarchive=False)
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)

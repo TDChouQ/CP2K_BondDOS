@@ -61,4 +61,8 @@ To try it without CP2K, download the [example data](examples/bonding/README.md).
 
 `build_windows.bat` makes the window program, `build_linux.sh` the single-file command-line program. Both need Python 3.10 or later.
 
+## License
+
+[MIT](LICENSE). The coefficients in `bonddos/data/minimal_basis.json.gz` were computed from the MOLOPT basis set files distributed with [CP2K](https://github.com/cp2k/cp2k).
+
 Changes: [CHANGELOG](CHANGELOG.md) (Chinese). Questions and errors: [issues](https://github.com/TDChouQ/CP2K_BondDOS/issues).
