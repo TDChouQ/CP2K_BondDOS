@@ -24,7 +24,7 @@ CP2K BondDOS 用 CP2K 算完的结果分析成键：任意两个原子之间的 
 | Windows 图形界面 | 从[发布页](https://github.com/TDChouQ/CP2K_BondDOS/releases)下载 `CP2K_BondDOS.exe`，双击运行 |
 | Windows 命令行 | 下载 `cp2k-bonddos.exe` |
 | Linux 命令行 | 下载 `cp2k-bonddos-linux-x86_64`，再 `chmod +x` |
-| 有 Python 3.10+ 的任何系统 | `pip install "cp2k-bonddos[bands] @ git+https://github.com/TDChouQ/CP2K_BondDOS"` |
+| 有 Python 3.10+ 的任何系统 | `pip install "cp2k-bonddos[bands]"` |
 
 把 `[bands]` 换成 `[gui]` 会同时安装图形界面，不带参数运行 `cp2k-bonddos` 即可打开。
 命令行默认输出中文，加 `--lang en` 或设置 `BONDDOS_LANG=en` 换成英文；界面左下角有语言按钮。

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-import sys
 import time
 import traceback
 from pathlib import Path
@@ -56,6 +55,7 @@ matplotlib.use("QtAgg")
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
 
+from .. import resources
 from ..i18n import tr
 from ..plotting import PlotStyle, apply_rc  # noqa: E402
 from .icons import icon as ui_icon  # noqa: E402
@@ -65,10 +65,7 @@ apply_rc()
 
 
 def resource_path(rel):
-    base = getattr(sys, "_MEIPASS", None)
-    if base:
-        return str(Path(base) / rel)
-    return str(Path(__file__).resolve().parents[2] / rel)
+    return str(resources.resource_path(rel))
 
 
 def app_icon():

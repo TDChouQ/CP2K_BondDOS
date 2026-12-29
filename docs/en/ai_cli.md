@@ -53,7 +53,7 @@ Key fields from the output:
 {
   "ok": true,
   "schema": "bonddos.cli/1",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "command": "inspect",
   "data": {
     "mode": "kpoint",
@@ -114,7 +114,7 @@ python main.py bonds tests/fixtures/real_cp2k_2026.2/MnO_fm_uks_3x3x3_smear --dm
 Output:
 
 ```json
-{"ok": true, "schema": "bonddos.cli/1", "version": "2.0.0", "command": "bonds", "data": {"path": "/path/to/real_cp2k_2026.2/MnO_fm_uks_3x3x3_smear", "mode": "kpoint", "formula": "Mn1 O1", "n_atoms": 2, "dmin": 1.5, "dmax": 2.5, "periodic": "XYZ", "n_bonds": 6, "bonds": [{"index": 1, "a": 1, "b": 2, "elements": ["Mn", "O"], "label": "Mn1–O2 [-2 1 0]", "R": [-2, 1, 0], "length_A": 2.222500000000001}, {"index": 2, "a": 1, "b": 2, "elements": ["Mn", "O"], "label": "Mn1–O2 [-2 2 -1]", "R": [-2, 2, -1], "length_A": 2.2225}, {"index": 3, "a": 1, "b": 2, "elements": ["Mn", "O"], "label": "Mn1–O2 [-2 2 0]", "R": [-2, 2, 0], "length_A": 2.2224999999999993}, {"index": 4, "a": 1, "b": 2, "elements": ["Mn", "O"], "label": "Mn1–O2 [-1 1 -1]", "R": [-1, 1, -1], "length_A": 2.222500000000001}, {"index": 5, "a": 1, "b": 2, "elements": ["Mn", "O"], "label": "Mn1–O2 [-1 1 0]", "R": [-1, 1, 0], "length_A": 2.2225}, {"index": 6, "a": 1, "b": 2, "elements": ["Mn", "O"], "label": "Mn1–O2 [-1 2 -1]", "R": [-1, 2, -1], "length_A": 2.2224999999999993}], "shells": [{"pair": "Mn-O", "elements": ["Mn", "O"], "length_bin_A": 2.22, "length_A_mean": 2.2225, "length_A_min": 2.2224999999999993, "length_A_max": 2.222500000000001, "multiplicity": 6, "sample_bond": {"a": 1, "b": 2, "R": [-2, 1, 0]}}]}, "files": [], "warnings": []}
+{"ok": true, "schema": "bonddos.cli/1", "version": "2.0.1", "command": "bonds", "data": {"path": "/path/to/real_cp2k_2026.2/MnO_fm_uks_3x3x3_smear", "mode": "kpoint", "formula": "Mn1 O1", "n_atoms": 2, "dmin": 1.5, "dmax": 2.5, "periodic": "XYZ", "n_bonds": 6, "bonds": [{"index": 1, "a": 1, "b": 2, "elements": ["Mn", "O"], "label": "Mn1–O2 [-2 1 0]", "R": [-2, 1, 0], "length_A": 2.222500000000001}, {"index": 2, "a": 1, "b": 2, "elements": ["Mn", "O"], "label": "Mn1–O2 [-2 2 -1]", "R": [-2, 2, -1], "length_A": 2.2225}, {"index": 3, "a": 1, "b": 2, "elements": ["Mn", "O"], "label": "Mn1–O2 [-2 2 0]", "R": [-2, 2, 0], "length_A": 2.2224999999999993}, {"index": 4, "a": 1, "b": 2, "elements": ["Mn", "O"], "label": "Mn1–O2 [-1 1 -1]", "R": [-1, 1, -1], "length_A": 2.222500000000001}, {"index": 5, "a": 1, "b": 2, "elements": ["Mn", "O"], "label": "Mn1–O2 [-1 1 0]", "R": [-1, 1, 0], "length_A": 2.2225}, {"index": 6, "a": 1, "b": 2, "elements": ["Mn", "O"], "label": "Mn1–O2 [-1 2 -1]", "R": [-1, 2, -1], "length_A": 2.2224999999999993}], "shells": [{"pair": "Mn-O", "elements": ["Mn", "O"], "length_bin_A": 2.22, "length_A_mean": 2.2225, "length_A_min": 2.2224999999999993, "length_A_max": 2.222500000000001, "multiplicity": 6, "sample_bond": {"a": 1, "b": 2, "R": [-2, 1, 0]}}]}, "files": [], "warnings": []}
 ```
 
 ### Step 3: `cohp` and `charges`
@@ -171,7 +171,7 @@ Success:
 {
   "ok": true,
   "schema": "bonddos.cli/1",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "command": "cohp",
   "data": {},
   "files": [{"path": "...", "kind": "bonds_csv", "description": "..."}],
@@ -185,7 +185,7 @@ Failure:
 {
   "ok": false,
   "schema": "bonddos.cli/1",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "command": "cohp",
   "error": {"code": "usage", "message": "...", "hint": "..."},
   "warnings": []

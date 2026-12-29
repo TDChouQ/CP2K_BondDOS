@@ -1,21 +1,21 @@
 # CP2K BondDOS
 
-[中文说明](README.zh-CN.md) · [Tutorial](docs/en/tutorial.md) · [Methods](docs/en/methods.md) · [Examples](examples/bonding/README.md) · [Download](https://github.com/TDChouQ/CP2K_BondDOS/releases)
+[中文说明](https://github.com/TDChouQ/CP2K_BondDOS/blob/main/README.zh-CN.md) · [Tutorial](https://github.com/TDChouQ/CP2K_BondDOS/blob/main/docs/en/tutorial.md) · [Methods](https://github.com/TDChouQ/CP2K_BondDOS/blob/main/docs/en/methods.md) · [Examples](https://github.com/TDChouQ/CP2K_BondDOS/blob/main/examples/bonding/README.md) · [Download](https://github.com/TDChouQ/CP2K_BondDOS/releases)
 
 CP2K BondDOS analyzes chemical bonding from finished CP2K calculations: COHP, COOP and COBI between any two atoms, density of states, charges and band structures. It works directly with the matrices written by CP2K (2026.2 or later), for k-point calculations and for Γ-point calculations with OT. It has a window for Windows and a command line for all systems, both in English and Chinese.
 
-![Bands of antiferromagnetic NiO colored by the Ni–O COHP](docs/images/gui_bands_en.png)
+![Bands of antiferromagnetic NiO colored by the Ni–O COHP](https://raw.githubusercontent.com/TDChouQ/CP2K_BondDOS/main/docs/images/gui_bands_en.png)
 
 | Function | What it gives |
 |---|---|
 | COHP, COOP, COBI | curves and integrals for single bonds, all bonds in a distance range, or orbital pairs |
-| Minimal basis | projection on one function per valence orbital, as in LOBSTER; the ICOBI of 8 materials agrees with LOBSTER within 0.09 ([table](docs/en/methods.md)) |
+| Minimal basis | projection on one function per valence orbital, as in LOBSTER; the ICOBI of 8 materials agrees with LOBSTER within 0.09 ([table](https://github.com/TDChouQ/CP2K_BondDOS/blob/main/docs/en/methods.md)) |
 | Coordination | polyhedron, bond strength, distortion and effective coordination number of every atom; p- and d-band centers |
 | Comparison | the same kind of bond in several calculations side by side, with a warning when their settings differ |
 | Bands | band structure from the k mesh of the bonding calculation, colored by orbital or by the COHP of a bond |
 | DOS and charges | PDOS of any atom or group without splitting the KIND, band centers, Mulliken and Löwdin charges, magnetic moments |
 | Export | CSV, LOBSTER files (read by pymatgen and LobsterPy), text for Origin, figures, a results summary and a methods paragraph |
-| Scripts and AI agents | every command has `--json` output ([description](docs/en/ai_cli.md)) |
+| Scripts and AI agents | every command has `--json` output ([description](https://github.com/TDChouQ/CP2K_BondDOS/blob/main/docs/en/ai_cli.md)) |
 
 ## Install
 
@@ -24,14 +24,14 @@ CP2K BondDOS analyzes chemical bonding from finished CP2K calculations: COHP, CO
 | Windows, window | download `CP2K_BondDOS.exe` from the [release page](https://github.com/TDChouQ/CP2K_BondDOS/releases) and start it |
 | Windows, command line | download `cp2k-bonddos.exe` |
 | Linux, command line | download `cp2k-bonddos-linux-x86_64`, then `chmod +x` |
-| Any system with Python 3.10+ | `pip install "cp2k-bonddos[bands] @ git+https://github.com/TDChouQ/CP2K_BondDOS"` |
+| Any system with Python 3.10+ | `pip install "cp2k-bonddos[bands]"` |
 
 With `[gui]` instead of `[bands]`, pip also installs the window; start it with `cp2k-bonddos` without arguments.
 The command line prints Chinese by default. Use `--lang en` or set `BONDDOS_LANG=en`. The window has a language button at the lower left.
 
 ## Use
 
-1. Add three things to the CP2K input of a single-point calculation: `&KPOINTS`, enough empty orbitals (`ADDED_MOS`) with diagonalization, and the output of `&MO_KP` and `&KS_CSR_WRITE`. `cp2k-bonddos template` prints them; details are in [CP2K input](docs/en/cp2k_input.md).
+1. Add three things to the CP2K input of a single-point calculation: `&KPOINTS`, enough empty orbitals (`ADDED_MOS`) with diagonalization, and the output of `&MO_KP` and `&KS_CSR_WRITE`. `cp2k-bonddos template` prints them; details are in [CP2K input](https://github.com/TDChouQ/CP2K_BondDOS/blob/main/docs/en/cp2k_input.md).
 2. Run CP2K. BondDOS does not run it for you.
 3. Drop the folder into the window, or use the command line:
 
@@ -44,7 +44,7 @@ cp2k-bonddos compare pristine/ doped/ --basis minimal      # several calculation
 cp2k-bonddos pdos run/ --group "Ni: Ni" --group "O: 3,4" --plot pdos.png
 ```
 
-To try it without CP2K, download the [example data](examples/bonding/README.md).
+To try it without CP2K, download the [example data](https://github.com/TDChouQ/CP2K_BondDOS/blob/main/examples/bonding/README.md).
 
 ## Read before you compare numbers
 
@@ -63,6 +63,6 @@ To try it without CP2K, download the [example data](examples/bonding/README.md).
 
 ## License
 
-[MIT](LICENSE). The coefficients in `bonddos/data/minimal_basis.json.gz` were computed from the MOLOPT basis set files distributed with [CP2K](https://github.com/cp2k/cp2k).
+[MIT](https://github.com/TDChouQ/CP2K_BondDOS/blob/main/LICENSE). The coefficients in `bonddos/data/minimal_basis.json.gz` were computed from the MOLOPT basis set files distributed with [CP2K](https://github.com/cp2k/cp2k).
 
-Changes: [CHANGELOG](CHANGELOG.md) (Chinese). Questions and errors: [issues](https://github.com/TDChouQ/CP2K_BondDOS/issues).
+Changes: [CHANGELOG](https://github.com/TDChouQ/CP2K_BondDOS/blob/main/CHANGELOG.md) (Chinese). Questions and errors: [issues](https://github.com/TDChouQ/CP2K_BondDOS/issues).

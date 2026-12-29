@@ -22,7 +22,7 @@ Three ways to install the headless Linux version:
 
 ```bash
 # Option A: pip install (recommended). Depends only on numpy and matplotlib; provides `cp2k-bonddos`
-pip install git+https://github.com/TDChouQ/CP2K_BondDOS
+pip install cp2k-bonddos
 
 # Option B: run directly from source without installing
 git clone https://github.com/TDChouQ/CP2K_BondDOS && cd CP2K_BondDOS

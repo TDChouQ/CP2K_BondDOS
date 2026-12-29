@@ -9,6 +9,17 @@ description = "DOS/PDOS and k-point COHP/COOP/COBI bonding analysis for CP2K 202
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
+keywords = ["CP2K", "COHP", "COOP", "COBI", "chemical bonding", "density of states", "band structure", "DFT"]
+classifiers = [
+    "Environment :: Console",
+    "Environment :: X11 Applications :: Qt",
+    "Intended Audience :: Science/Research",
+    "Natural Language :: Chinese (Simplified)",
+    "Natural Language :: English",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Chemistry",
+    "Topic :: Scientific/Engineering :: Physics",
+]
 license-files = ["LICENSE"]
 dependencies = ["numpy>=1.24", "matplotlib>=3.7"]
 
@@ -19,6 +30,9 @@ dev = ["pytest", "scipy", "seekpath>=2.0"]
 
 [project.urls]
 Homepage = "https://github.com/TDChouQ/CP2K_BondDOS"
+Documentation = "https://github.com/TDChouQ/CP2K_BondDOS/blob/main/docs/en/tutorial.md"
+Changelog = "https://github.com/TDChouQ/CP2K_BondDOS/blob/main/CHANGELOG.md"
+Issues = "https://github.com/TDChouQ/CP2K_BondDOS/issues"
 
 [project.scripts]
 cp2k-bonddos = "bonddos.cli:main"
@@ -26,8 +40,18 @@ cp2k-bonddos = "bonddos.cli:main"
 [tool.setuptools.dynamic]
 version = {attr = "bonddos.__version__"}
 
-[tool.setuptools.packages.find]
-include = ["bonddos*"]
+# The documents, icons and examples shown in the window stay in their folders at the top of the repository and are
+# installed as bonddos/_files/... (bonddos/resources.py finds them).  Same list as datas in CP2K_BondDOS.spec.
+[tool.setuptools]
+packages = ["bonddos", "bonddos.gui", "bonddos._files.assets", "bonddos._files.docs", "bonddos._files.examples"]
+
+[tool.setuptools.package-dir]
+"bonddos._files.assets" = "assets"
+"bonddos._files.docs" = "docs"
+"bonddos._files.examples" = "examples"
 
 [tool.setuptools.package-data]
 bonddos = ["data/*.gz", "data/*.json"]
+"bonddos._files.assets" = ["app_icon.ico", "app_icon.png", "ui/*.png"]
+"bonddos._files.docs" = ["*.md", "en/*.md"]
+"bonddos._files.examples" = ["cp2k_input/*", "WO3_gamma_pdos/*"]

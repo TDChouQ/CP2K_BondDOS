@@ -1,11 +1,12 @@
 """Unified light design tokens, Qt stylesheet (QSS), palette, and document HTML CSS."""
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
 from PySide6.QtGui import QColor, QFont, QPalette
 from PySide6.QtWidgets import QApplication
+
+from ..resources import resource_path
 
 # ---------------------------------------------------------------------------
 # Color tokens (single source of truth)
@@ -48,10 +49,7 @@ FONT_MONO_QSS = '"Cascadia Mono", "Consolas", "Courier New", monospace'
 
 
 def _resource_path(rel: str) -> Path:
-    base = getattr(sys, "_MEIPASS", None)
-    if base:
-        return Path(base) / rel
-    return Path(__file__).resolve().parents[2] / rel
+    return resource_path(rel)
 
 
 def _ui_icon_url(name: str) -> str:

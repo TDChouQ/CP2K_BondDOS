@@ -24,6 +24,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 
 from .. import __version__
 from ..i18n import LANGUAGES, language, set_language, tr
+from ..resources import resource_path
 
 NAVY = QColor("#14324f")
 NAVY_DARK = QColor("#0f2740")
@@ -35,10 +36,7 @@ SPLASH_W, SPLASH_H = 520, 300
 
 
 def _resource(rel: str) -> str:
-    base = getattr(sys, "_MEIPASS", None)
-    if base:
-        return str(Path(base) / rel)
-    return str(Path(__file__).resolve().parents[2] / rel)
+    return str(resource_path(rel))
 
 
 def light_app_icon() -> QIcon:
