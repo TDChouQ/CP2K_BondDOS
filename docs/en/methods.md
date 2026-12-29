@@ -135,16 +135,16 @@ In CP2K's DZVP and TZVP basis sets, each valence orbital has multiple functions,
 | C–C 1.55 Å (diamond) | 0.960 / 0.955 / 0.955 | 11.38 / 11.25 / 11.35 | 0.965 / 0.972 / 0.976 | 4.05 / 4.39 / 4.34 |
 | Ga–N 1.97 Å (GaN) | 0.769 / 0.734 / 0.731 | 6.52 / 6.28 / 6.28 | 0.732 / 0.740 / 0.683 | 2.06 / 2.34 / 1.96 |
 | Si–Si 2.35 Å (Si) | 0.941 / 0.933 / 0.932 | 6.17 / 6.13 / 6.11 | 0.908 / 0.938 / 0.915 | 1.78 / 2.18 / 2.08 |
-| Co–O 1.92 Å (LiCoO₂) | 0.434 / 0.413 / — | 2.91 / 2.67 / — | 0.434 / 0.592 / — | 0.30 / 1.22 / — |
+| Co–O 1.92 Å (LiCoO₂) | 0.434 / 0.413 / 0.411 | 2.91 / 2.67 / 2.65 | 0.434 / 0.592 / 0.474 | 0.30 / 1.22 / −2.10 |
 | Al–Al 2.86 Å (Al) | 0.230 / 0.223 / 0.223 | 1.68 / 1.66 / 1.67 | 0.218 / 0.258 / 0.220 | 0.41 / 0.67 / 0.54 |
 | Ni–O 2.08 Å (NiO) | 0.259 / 0.213 / — | 1.74 / 1.53 / — | 0.259 / 0.367 / — | 0.11 / 0.62 / — |
 | Mg–O 2.12 Å (MgO) | 0.146 / 0.118 / — | 1.32 / 1.09 / — | 0.164 / 0.263 / — | 0.22 / 0.45 / — |
-| Li–O 2.09 Å (LiCoO₂) | 0.091 / 0.075 / — | 1.00 / 0.88 / — | 0.106 / 0.135 / — | −0.01 / 0.21 / — |
+| Li–O 2.09 Å (LiCoO₂) | 0.091 / 0.075 / 0.074 | 1.00 / 0.88 / 0.88 | 0.106 / 0.135 / 0.145 | −0.01 / 0.21 / 0.97 |
 | Fe–Fe 2.45 Å (Fe) | 0.305 / 0.280 / 0.280 | 1.43 / 1.23 / 1.24 | 0.306 / 0.442 / 0.393 | −0.23 / −0.22 / 0.73 |
 | Fe–Fe 2.83 Å (Fe) | 0.072 / 0.085 / 0.085 | 0.37 / 0.34 / 0.34 | 0.072 / 0.166 / 0.155 | −0.09 / −0.12 / 0.47 |
 
-* Minimal basis: from DZVP to TZVP, ICOBI of the five materials changes by at most 0.003 and ICOHP by at most 1%. SZV deviates more, with ICOBI up to 0.05 too large in oxides, and is not recommended for final results.
-* Direct AO: for the same change ICOBI shifts by up to 0.06 and ICOHP by 1% to 19%, and −ICOHP of iron changes from negative to positive. Values in direct AO can therefore only be compared within one basis set.
+* Minimal basis: from DZVP to TZVP, ICOBI of the six materials changes by at most 0.003 and ICOHP by at most 1%. SZV deviates more, with ICOBI up to 0.05 too large in oxides, and is not recommended for final results.
+* Direct AO: for the same change ICOBI shifts by up to 0.12, and −ICOHP of Co–O and Fe–Fe even changes sign. Values in direct AO can therefore only be compared within one basis set; use the minimal basis for TZVP and larger basis sets.
 
 ### 2.8 Comparison with LOBSTER
 

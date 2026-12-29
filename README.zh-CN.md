@@ -49,7 +49,7 @@ cp2k-bonddos pdos run/ --group "Ni: Ni" --group "O: 3,4" --plot pdos.png
 ## 比较数值之前先看
 
 * 界面、CSV 和 JSON 里的 −ICOHP 是 A→B 和 B→A 两个方向之和，是 LOBSTER 的 2 倍；`*.lobster` 文件已换成 LOBSTER 的定义。ICOBI 不用换算。
-* 界面默认用最小基组。命令行默认的表象仍是 `ao`，直接用 CP2K 的基组，ICOHP 适合在同一套设置下比较趋势，不适合和 LOBSTER 比。
+* 界面默认用最小基组。命令行默认的表象仍是 `ao`，直接用 CP2K 的基组，ICOHP 适合在同一套设置下比较趋势，不适合和 LOBSTER 比；TZVP 及更大的基组请用 `--basis minimal`。
 * 用 `--basis minimal` 时，ICOBI 可以和 LOBSTER 的数值比较。ICOHP 是 LOBSTER 的 1.06～1.68 倍，只比强弱顺序。
 * k 网格要做收敛测试。网格对某根键或能带太疏时，软件会提醒。
 

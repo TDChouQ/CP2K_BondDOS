@@ -49,7 +49,7 @@ To try it without CP2K, download the [example data](examples/bonding/README.md).
 ## Read before you compare numbers
 
 * −ICOHP in the window, CSV and JSON is the sum of both directions A→B and B→A, twice the value of LOBSTER. The `*.lobster` files use the definition of LOBSTER. ICOBI needs no conversion.
-* The window uses the minimal basis by default. The default of the command line is still `ao`, the basis set of CP2K itself. Its ICOHP is good for trends within one set of settings, not for comparison with LOBSTER.
+* The window uses the minimal basis by default. The default of the command line is still `ao`, the basis set of CP2K itself. Its ICOHP is good for trends within one set of settings, not for comparison with LOBSTER; with TZVP or larger basis sets use `--basis minimal`.
 * With `--basis minimal`, ICOBI can be compared with LOBSTER values. ICOHP is 1.06 to 1.68 times that of LOBSTER, so compare the order of bond strengths only.
 * Check the convergence with the k mesh. The program warns when the mesh is too coarse for a bond or for the bands.
 
