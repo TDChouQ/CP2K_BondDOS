@@ -17,7 +17,7 @@ compute_bands takes the one with the smaller estimated error.  The estimate is t
 when the images farther than half the shortest supercell vector are left out.  It is a typical value: the largest
 error at a single point was 1 to 4 times the estimate in the cases below.
 Largest error of the valence bands against the band structure printed by CP2K (DZVP-MOLOPT-SR; see docs):
-Si 4×4×4 0.013 eV, Al 9×9×9 0.013 eV (full); NiO 4×4×4 0.029 eV (minimal).
+Si 4×4×4 0.013 eV, Al 9×9×9 below 0.001 eV (full); NiO 4×4×4 0.031 eV, MgO 5×5×5 0.066 eV (minimal).
 """
 from __future__ import annotations
 

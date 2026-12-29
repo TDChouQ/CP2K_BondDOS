@@ -138,6 +138,15 @@ class BondSession:
             self._minimal = (self.system, minimal_system(self.system, progress=progress))
         return self._minimal[1]
 
+    def preferred_basis(self, progress=None):
+        """("minimal", "") when the calculation can be projected onto the minimal basis, otherwise ("ao", why not)."""
+        from .minimal import MinimalBasisError
+        try:
+            self.minimal_system(progress)
+        except MinimalBasisError as e:
+            return "ao", str(e)
+        return "minimal", ""
+
     @property
     def minimal_info(self):
         """Report of the projection used for the present results, or None."""

@@ -171,14 +171,10 @@ class BandsPage(QWidget):
         basis, method = self.basis.currentData(), self.method.currentData()
 
         def job(progress, cancel):
-            from ..minimal import MinimalBasisError
             use, extra = basis, []
             if basis == "auto":
-                try:
-                    s.minimal_system()
-                    use = "minimal"
-                except MinimalBasisError as e:
-                    use, extra = "ao", [tr("不能用最小基组（{0}），成分和 COHP 改用原来的基组", e)]
+                use, why = s.preferred_basis()
+                extra = [tr("不能用最小基组（{0}），成分和 COHP 改用原来的基组", why)] if why else []
             res = bs.compute_bands(s, path, use, groups, bonds, method, progress)
             res.notes = extra + res.notes
             return res
@@ -213,7 +209,7 @@ class BandsPage(QWidget):
         spin = {"total": "—", "up": "α", "down": "β"}
         for i, r in enumerate(rows):
             kind = "—" if r["gap_eV"] is None else (tr("直接") if r["direct"] else tr("间接"))
-            set_row(self.table, i, [spin[r["spin"]], fmt(r["vbm_eV"], 3), r["vbm_at"], fmt(r["cbm_eV"], 3) if r["cbm_eV"] is not None
+            set_row(self.table, i, [spin[r["spin"]], fmt(round(r["vbm_eV"], 3) + 0.0, 3), r["vbm_at"], fmt(r["cbm_eV"], 3) if r["cbm_eV"] is not None
                                     else "—", r["cbm_at"] or "—", fmt(r["gap_eV"], 3) if r["gap_eV"] is not None else "—", kind])
         fit_table_columns(self.table)
         lines = []

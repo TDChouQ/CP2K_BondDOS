@@ -269,7 +269,7 @@ cohp_ks-KS_SPIN_2_K_n-1_0.csr      # 仅 UKS
 **图形界面（Windows）**：双击 `CP2K_BondDOS.exe` → “k 点成键 COHP” 页：
 
 1. 选择 `.mokp` 与 KS 文件夹 → **读取并检查数据**（显示网格、电子数、带隙、各项一致性检查）；
-2. 选择表象（直接 AO / Löwdin）、计算的量（COHP/COOP/COBI）、轨道分解、展宽 FWHM、能窗、能量零点；
+2. 选择表象（直接 AO / 最小基组 / Löwdin）、计算的量（COHP/COOP/COBI）、轨道分解、展宽 FWHM、能窗、能量零点；
 3. 添加键：`1 2`（最近镜像）、`1 2 ALL`（全部等距最近镜像）、`1 2 -1 0 0`（指定平移）、`1 2 PAIR`（全部镜像合计），末尾加 `ORB` 做轨道分解；或勾选**自动搜索**（例如 1.5–3.0 Å，可限定元素 W–O）；
 4. **开始计算** → 结果表中选择一根或多根键查看 −COHP / COOP / COBI 曲线与积分；可对所选键求和、选择轨道对；
 5. **导出全部结果** → CSV、JSON 报告，以及 `COHPCAR/ICOHPLIST/COBICAR/ICOBILIST/COOPCAR/ICOOPLIST/CHARGE/GROSSPOP/DOSCAR.lobster` 与 `POSCAR`（可直接给 pymatgen / LobsterPy 使用）。
@@ -287,7 +287,7 @@ python main.py cohp cohp.in           # 计算并导出
 MOKP = cohp_mo-1_0.mokp
 KS_DIR = .
 PERIODIC = XYZ
-COHP_BASIS = AO          # AO 或 LOWDIN
+COHP_BASIS = AO          # AO | MINIMAL（最小基组，最接近 LOBSTER）| LOWDIN
 COHP_GAUGE = ECOV        # 默认；ECOV | EREF | RAW，见方法说明 2.6
 COOP = T
 COBI = T
@@ -342,7 +342,7 @@ $$
 
 **direct AO-based COHP in the CP2K Gaussian atomic-orbital representation**
 
-而不是 LOBSTER pCOHP。由于具体周期键的 H(R) 来自有限 k 网格的离散 Fourier 变换，正式计算应做 **k 点网格收敛**；等价化学键的 ICOHP 是否随 k 点加密趋于一致也是有用的检查。BondDOS 报告中的“k 网格混叠指标” max|S̃_μμ(0)−1| 也可帮助判断网格是否足够。
+而不是 LOBSTER pCOHP。要得到能和 LOBSTER 对照的数值，用最小基组投影（`COHP_BASIS = MINIMAL`，见方法说明 2.7、2.8）。由于具体周期键的 H(R) 来自有限 k 网格的离散 Fourier 变换，正式计算应做 **k 点网格收敛**；等价化学键的 ICOHP 是否随 k 点加密趋于一致也是有用的检查。BondDOS 报告中的“k 网格混叠指标” max|S̃_μμ(0)−1| 也可帮助判断网格是否足够。
 
 **参考文献**
 

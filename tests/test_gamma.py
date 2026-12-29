@@ -276,6 +276,7 @@ def test_gamma_gui_offscreen(no_unexpected_dialogs):
         # CohpPage: run PAIR bond calculation
         win.nav.setCurrentRow(idx_cohp)
         app.processEvents()
+        win.cohp.basis.setCurrentIndex(win.cohp.basis.findData("ao"))       # the reference values are for the AO basis
         win.cohp.b_run.click()
         _wait_until(app, lambda: (win.cohp.worker is not None and not win.cohp.worker.isRunning()
                                   and len(win.session.results) > 0), msg="CohpPage worker timed out")

@@ -1,0 +1,112 @@
+{
+ "silicon": {
+  "about": "covalent bond, band gap",
+  "range_A": [2.0, 2.6],
+  "minimal": {
+   "Si-Si 2.351": {"count": 4, "length_A": 2.3513, "minus_icohp_eV": 12.2615, "icobi": 0.9328}
+  },
+  "ao": {
+   "Si-Si 2.351": {"count": 4, "length_A": 2.3513, "minus_icohp_eV": 4.3625, "icobi": 0.9376}
+  },
+  "lobster": {
+   "Si-Si 2.351": {"minus_icohp_eV": 9.146, "icobi": 0.944}
+  }
+ },
+ "diamond": {
+  "about": "short covalent bond",
+  "range_A": [1.3, 1.7],
+  "minimal": {
+   "C-C 1.547": {"count": 4, "length_A": 1.5467, "minus_icohp_eV": 22.491, "icobi": 0.9545}
+  },
+  "ao": {
+   "C-C 1.547": {"count": 4, "length_A": 1.5467, "minus_icohp_eV": 8.7799, "icobi": 0.9715}
+  },
+  "lobster": {
+   "C-C 1.547": {"minus_icohp_eV": 19.172, "icobi": 0.956}
+  }
+ },
+ "GaN": {
+  "about": "polar covalent bond, semicore d shell",
+  "range_A": [1.7, 2.1],
+  "minimal": {
+   "Ga-N 1.968": {"count": 8, "length_A": 1.9679, "minus_icohp_eV": 12.5698, "icobi": 0.7337}
+  },
+  "ao": {
+   "Ga-N 1.968": {"count": 8, "length_A": 1.9679, "minus_icohp_eV": 4.6712, "icobi": 0.7397}
+  },
+  "lobster": {
+   "Ga-N 1.968": {"minus_icohp_eV": 10.086, "icobi": 0.654}
+  }
+ },
+ "MgO": {
+  "about": "ionic bond",
+  "range_A": [1.9, 2.3],
+  "minimal": {
+   "Mg-O 2.120": {"count": 6, "length_A": 2.12, "minus_icohp_eV": 2.1885, "icobi": 0.118}
+  },
+  "ao": {
+   "Mg-O 2.120": {"count": 6, "length_A": 2.12, "minus_icohp_eV": 0.9005, "icobi": 0.2632}
+  },
+  "lobster": {
+   "Mg-O 2.120": {"minus_icohp_eV": 1.834, "icobi": 0.105}
+  }
+ },
+ "aluminium": {
+  "about": "simple metal, smearing",
+  "range_A": [2.5, 3.0],
+  "minimal": {
+   "Al-Al 2.857": {"count": 6, "length_A": 2.8567, "minus_icohp_eV": 3.324, "icobi": 0.2228}
+  },
+  "ao": {
+   "Al-Al 2.857": {"count": 6, "length_A": 2.8567, "minus_icohp_eV": 1.3302, "icobi": 0.2581}
+  },
+  "lobster": {
+   "Al-Al 2.857": {"minus_icohp_eV": 2.836, "icobi": 0.226}
+  }
+ },
+ "iron": {
+  "about": "ferromagnetic metal, two neighbour shells",
+  "range_A": [2.2, 3.0],
+  "minimal": {
+   "Fe-Fe 2.451": {"count": 4, "length_A": 2.4509, "minus_icohp_eV": 2.4563, "icobi": 0.2799},
+   "Fe-Fe 2.830": {"count": 3, "length_A": 2.83, "minus_icohp_eV": 0.6832, "icobi": 0.0847}
+  },
+  "ao": {
+   "Fe-Fe 2.451": {"count": 4, "length_A": 2.4509, "minus_icohp_eV": -0.4317, "icobi": 0.4417},
+   "Fe-Fe 2.830": {"count": 3, "length_A": 2.83, "minus_icohp_eV": -0.2442, "icobi": 0.1657}
+  },
+  "lobster": {
+   "Fe-Fe 2.451": {"minus_icohp_eV": 1.462, "icobi": 0.196},
+   "Fe-Fe 2.830": {"minus_icohp_eV": 0.506, "icobi": 0.057}
+  }
+ },
+ "NiO": {
+  "about": "antiferromagnet, PBE+U",
+  "range_A": [1.9, 2.2],
+  "minimal": {
+   "Ni-O 2.085": {"count": 12, "length_A": 2.085, "minus_icohp_eV": 3.0581, "icobi": 0.2131}
+  },
+  "ao": {
+   "Ni-O 2.085": {"count": 12, "length_A": 2.085, "minus_icohp_eV": 1.2456, "icobi": 0.367}
+  },
+  "lobster": {
+   "Ni-O 2.085": {"minus_icohp_eV": 2.568, "icobi": 0.158}
+  }
+ },
+ "LiCoO2": {
+  "about": "layered cathode oxide, PBE+U on Co",
+  "range_A": [1.7, 2.3],
+  "minimal": {
+   "Co-O 1.921": {"count": 6, "length_A": 1.9211, "minus_icohp_eV": 5.3303, "icobi": 0.4127},
+   "Li-O 2.093": {"count": 6, "length_A": 2.0932, "minus_icohp_eV": 1.7561, "icobi": 0.0752}
+  },
+  "ao": {
+   "Co-O 1.921": {"count": 6, "length_A": 1.9211, "minus_icohp_eV": 2.4403, "icobi": 0.5924},
+   "Li-O 2.093": {"count": 6, "length_A": 2.0932, "minus_icohp_eV": 0.4247, "icobi": 0.1348}
+  },
+  "lobster": {
+   "Co-O 1.921": {"minus_icohp_eV": 4.428, "icobi": 0.385},
+   "Li-O 2.093": {"minus_icohp_eV": 1.654, "icobi": 0.078}
+  }
+ }
+}

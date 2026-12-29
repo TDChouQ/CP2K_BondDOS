@@ -47,7 +47,8 @@ class ComparePage(QWidget):
 
         self.basis = combo(BASES)
         self.gauge = combo(GAUGES)
-        self.basis.currentIndexChanged.connect(lambda: self.gauge.setEnabled(self.basis.currentData() == "ao"))
+        self.basis.currentIndexChanged.connect(
+            lambda: self.gauge.setEnabled(self.basis.currentData() in ("auto", "ao")))
         self.periodic = combo(PERIODIC)
         self.auto = QCheckBox(tr("键长范围按第一个算例自动决定"))
         self.auto.setChecked(True)
@@ -168,12 +169,23 @@ class ComparePage(QWidget):
             return
         lo, hi = (None, None) if self.auto.isChecked() else (self.dmin.value(), self.dmax.value())
         els = [w.text().strip() for w in (self.el_a, self.el_b) if w.text().strip()] or None
-        st = SessionSettings(basis=self.basis.currentData(), cohp_gauge=self.gauge.currentData())
+        basis, gauge = self.basis.currentData(), self.gauge.currentData()
         per, width = self.periodic.currentText(), self.bin.value()
 
         def job(progress, cancel):
             from ..compare import compare_paths
-            return compare_paths(paths, labels, lo, hi, els, st, per, width, progress)
+            from ..minimal import MinimalBasisError
+
+            def compare(b):
+                return compare_paths(paths, labels, lo, hi, els, SessionSettings(basis=b, cohp_gauge=gauge), per, width, progress)
+            if basis != "auto":
+                return compare(basis)
+            try:
+                return compare("minimal")
+            except MinimalBasisError as e:                      # every case has to use the same representation
+                cmp = compare("ao")
+                cmp.warnings.append(tr("不能用最小基组（{0}），已改用直接 AO", e))
+                return cmp
         self.worker = Worker(job)
         self.worker.progressed.connect(lambda f, t: (self.progress.setValue(int(f * 1000)), self.status(t)))
         self.worker.done.connect(self._done)

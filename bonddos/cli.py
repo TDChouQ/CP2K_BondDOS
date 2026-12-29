@@ -594,7 +594,7 @@ def cmd_bands(args, json_mode=False, raw_argv=None, parser=None):
         if d["estimated_error_eV"] is not None:
             print(tr("插值误差估计（占据能带）: {0:.3f} eV", d['estimated_error_eV']))
         for g in d["band_edges_on_path"]:
-            print(tr("[{0}] 价带顶 {1:.3f} eV，在 {2}", g['spin'], g['vbm_eV'], g['vbm_at'])
+            print(tr("[{0}] 价带顶 {1:.3f} eV，在 {2}", g['spin'], round(g['vbm_eV'], 3) + 0.0, g['vbm_at'])
                   + (tr("；导带底 {0:.3f} eV，在 {1}；{2}带隙 "
                      "{3:.3f} eV（只看路径上的点）", g['cbm_eV'], g['cbm_at'], tr('直接') if g['direct'] else tr('间接'), g['gap_eV']) if g["gap_eV"] is not None else ""))
         if d["comparison_with_cp2k"]:

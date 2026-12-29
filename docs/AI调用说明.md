@@ -1,6 +1,6 @@
 # AI 调用说明（命令行 JSON 接口）
 
-CP2K BondDOS v1.4.0 提供无界面、无配置文件的命令行 JSON 接口，供 Claude Code、Codex 等 AI 代理或自动化脚本直接调用。
+CP2K BondDOS 提供无界面、无配置文件的命令行 JSON 接口，供 Claude Code、Codex 等 AI 代理或自动化脚本直接调用。
 
 > **重要说明**：本程序**不运行 CP2K**，只对已算完的 CP2K 输出文件做后处理（`.mokp` + KS `.csr`、无 `&KPOINTS` 的 Γ 点文件夹，或 `.dos`/`.pdos`）。
 
@@ -16,7 +16,11 @@ pip install .
 
 安装后可直接运行 `cp2k-bonddos ...`；未安装时在仓库根目录运行 `python main.py ...`（以下示例使用 `python main.py`）。
 
-> Windows 发布页的 `CP2K_BondDOS.exe` 是图形界面程序，没有控制台输出，**不能**给 AI 调用。Windows 上请用上面的 pip 安装；Linux 可直接用发布页的 `cp2k-bonddos-linux-x86_64`。
+不想装 Python 时，直接用[发布页](https://github.com/TDChouQ/CP2K_BondDOS/releases)的单文件程序：Windows 用 `cp2k-bonddos.exe`，Linux 用 `cp2k-bonddos-linux-x86_64`。
+
+> 发布页的 `CP2K_BondDOS.exe` 是图形界面程序，没有控制台输出，**不能**给 AI 调用。
+
+默认输出中文提示；加 `--lang en`（位置不限）或设置 `BONDDOS_LANG=en` 换成英文。JSON 的键名、错误码和数值与语言无关。
 
 随时可让 AI 先读自描述信息：
 
@@ -30,7 +34,7 @@ python main.py describe
 
 1. **`inspect PATH --json`**：探测目录或 `.mokp` 的计算模式（`kpoint` / `gamma` / `dos_only` / `none`）、体系信息、一致性检查结果、哪些分析可用（及缺失时 CP2K 输入要补什么）以及 `suggested_commands`（JSON 参数数组，不含程序名，执行时在最前面加上 `cp2k-bonddos`）。
 2. **`bonds PATH --dmin 0.5 --dmax 3.5 --json`**：只读结构不做矩阵计算，列出近邻原子对、晶格平移 `R`，并按“元素对 + 0.01 Å 键长”分组。组内的 `multiplicity` 是晶胞内不重复的键数，**不是配位数**。
-3. **`cohp` / `pdos` / `charges`**：按需执行成键、原子 PDOS 或电荷分析，无需手写 `cohp.in`。
+3. **`cohp` / `pdos` / `charges` / `env` / `compare` / `bands`**：按需执行成键、原子 PDOS、电荷、配位环境、多算例比较或能带分析，无需手写 `cohp.in`。要和 LOBSTER 或文献的数值比较时，给 `cohp`、`env`、`compare` 加 `--basis minimal`（默认是 `ao`）。
 4. **读取结果**：读 stdout 返回 JSON 的 `data` 字段（摘要/分组统计/截断前 N 条）以及 `files` 中列出的完整 CSV、LOBSTER 文件和 `*_report.json`。
 
 ## 三、完整示例（真实 MnO 算例）
@@ -49,7 +53,7 @@ python main.py inspect tests/fixtures/real_cp2k_2026.2/MnO_fm_uks_3x3x3_smear --
 {
   "ok": true,
   "schema": "bonddos.cli/1",
-  "version": "1.4.0",
+  "version": "2.0.0",
   "command": "inspect",
   "data": {
     "mode": "kpoint",
@@ -110,7 +114,7 @@ python main.py bonds tests/fixtures/real_cp2k_2026.2/MnO_fm_uks_3x3x3_smear --dm
 实跑输出：
 
 ```json
-{"ok": true, "schema": "bonddos.cli/1", "version": "1.4.0", "command": "bonds", "data": {"path": "/path/to/real_cp2k_2026.2/MnO_fm_uks_3x3x3_smear", "mode": "kpoint", "formula": "Mn1 O1", "n_atoms": 2, "dmin": 1.5, "dmax": 2.5, "periodic": "XYZ", "n_bonds": 6, "bonds": [{"index": 1, "a": 1, "b": 2, "elements": ["Mn", "O"], "label": "Mn1–O2 [-2 1 0]", "R": [-2, 1, 0], "length_A": 2.222500000000001}, {"index": 2, "a": 1, "b": 2, "elements": ["Mn", "O"], "label": "Mn1–O2 [-2 2 -1]", "R": [-2, 2, -1], "length_A": 2.2225}, {"index": 3, "a": 1, "b": 2, "elements": ["Mn", "O"], "label": "Mn1–O2 [-2 2 0]", "R": [-2, 2, 0], "length_A": 2.2224999999999993}, {"index": 4, "a": 1, "b": 2, "elements": ["Mn", "O"], "label": "Mn1–O2 [-1 1 -1]", "R": [-1, 1, -1], "length_A": 2.222500000000001}, {"index": 5, "a": 1, "b": 2, "elements": ["Mn", "O"], "label": "Mn1–O2 [-1 1 0]", "R": [-1, 1, 0], "length_A": 2.2225}, {"index": 6, "a": 1, "b": 2, "elements": ["Mn", "O"], "label": "Mn1–O2 [-1 2 -1]", "R": [-1, 2, -1], "length_A": 2.2224999999999993}], "shells": [{"pair": "Mn-O", "elements": ["Mn", "O"], "length_bin_A": 2.22, "length_A_mean": 2.2225, "length_A_min": 2.2224999999999993, "length_A_max": 2.222500000000001, "multiplicity": 6, "sample_bond": {"a": 1, "b": 2, "R": [-2, 1, 0]}}]}, "files": [], "warnings": []}
+{"ok": true, "schema": "bonddos.cli/1", "version": "2.0.0", "command": "bonds", "data": {"path": "/path/to/real_cp2k_2026.2/MnO_fm_uks_3x3x3_smear", "mode": "kpoint", "formula": "Mn1 O1", "n_atoms": 2, "dmin": 1.5, "dmax": 2.5, "periodic": "XYZ", "n_bonds": 6, "bonds": [{"index": 1, "a": 1, "b": 2, "elements": ["Mn", "O"], "label": "Mn1–O2 [-2 1 0]", "R": [-2, 1, 0], "length_A": 2.222500000000001}, {"index": 2, "a": 1, "b": 2, "elements": ["Mn", "O"], "label": "Mn1–O2 [-2 2 -1]", "R": [-2, 2, -1], "length_A": 2.2225}, {"index": 3, "a": 1, "b": 2, "elements": ["Mn", "O"], "label": "Mn1–O2 [-2 2 0]", "R": [-2, 2, 0], "length_A": 2.2224999999999993}, {"index": 4, "a": 1, "b": 2, "elements": ["Mn", "O"], "label": "Mn1–O2 [-1 1 -1]", "R": [-1, 1, -1], "length_A": 2.222500000000001}, {"index": 5, "a": 1, "b": 2, "elements": ["Mn", "O"], "label": "Mn1–O2 [-1 1 0]", "R": [-1, 1, 0], "length_A": 2.2225}, {"index": 6, "a": 1, "b": 2, "elements": ["Mn", "O"], "label": "Mn1–O2 [-1 2 -1]", "R": [-1, 2, -1], "length_A": 2.2224999999999993}], "shells": [{"pair": "Mn-O", "elements": ["Mn", "O"], "length_bin_A": 2.22, "length_A_mean": 2.2225, "length_A_min": 2.2224999999999993, "length_A_max": 2.222500000000001, "multiplicity": 6, "sample_bond": {"a": 1, "b": 2, "R": [-2, 1, 0]}}]}, "files": [], "warnings": []}
 ```
 
 ### 第 3 步：`cohp` 与 `charges`
@@ -167,7 +171,7 @@ python main.py charges tests/fixtures/real_cp2k_2026.2/MnO_fm_uks_3x3x3_smear --
 {
   "ok": true,
   "schema": "bonddos.cli/1",
-  "version": "1.4.0",
+  "version": "2.0.0",
   "command": "cohp",
   "data": {},
   "files": [{"path": "...", "kind": "bonds_csv", "description": "..."}],
@@ -181,7 +185,7 @@ python main.py charges tests/fixtures/real_cp2k_2026.2/MnO_fm_uks_3x3x3_smear --
 {
   "ok": false,
   "schema": "bonddos.cli/1",
-  "version": "1.4.0",
+  "version": "2.0.0",
   "command": "cohp",
   "error": {"code": "usage", "message": "...", "hint": "..."},
   "warnings": []
@@ -217,8 +221,10 @@ python main.py charges tests/fixtures/real_cp2k_2026.2/MnO_fm_uks_3x3x3_smear --
 - **COHP**：原始 COHP 负值成键、正值反键；`minus_ICOHP_eV`（`= -ICOHP`）正值成键，单位 eV。AO 表象默认使用 `ecov`（共价键能规范，平移不变）。
 - **COOP**：正值成键、负值反键，单位 e。
 - **COBI**：正值成键键级（Löwdin 为 Wiberg 型，AO 为 Mayer 型）。
-- **和 LOBSTER 的定义差别**：JSON 和 CSV 里的 COHP、COOP 是 A→B 与 B→A 两个方向之和，等于 LOBSTER 定义的 2 倍；`*.lobster` 文件已除以 2。COBI 不需要换算。基组不同，换算后绝对值仍不能与 VASP+LOBSTER 直接比较。
+- **和 LOBSTER 的定义差别**：JSON 和 CSV 里的 COHP、COOP 是 A→B 与 B→A 两个方向之和，等于 LOBSTER 定义的 2 倍；`*.lobster` 文件已除以 2。COBI 不需要换算。换算后，`--basis minimal` 的 ICOBI 可以和 LOBSTER 比较（8 种材料差别不超过 0.09）；ICOHP 只能比强弱顺序。
 - **电荷与磁矩**：电荷 = `Z_eff - 总布居`；UKS 磁矩 = `up - down`。
+- **最小基组**：`--basis minimal` 没有 COOP；`cohp` 返回的 `data.minimal_basis.spilling` 是漏掉的电子比例，超过 0.05 会有警告。认不出基组时返回错误，改用 `--basis ao`。
+- **能带**：`bands` 返回的误差估计大于 0.05 eV 时，网格点之间的能量不可靠，应加密 k 网格。
 - **带隙**：`partial_occupation` 为 `true` 或 `gap_eV` 为负时，体系有部分占据（金属或用了展宽），`gap_eV` 不能当作带隙。上面 MnO 例子就是这种情况。
 - **键状态**：
   - `ok`：正常。
@@ -235,7 +241,8 @@ python main.py charges tests/fixtures/real_cp2k_2026.2/MnO_fm_uks_3x3x3_smear --
 - 所有命令一律加 `--json` 调用，并按退出码与 `ok`、`data.checks_passed` 判断结果：
   1. `inspect <路径> --json` 探测模式、检查结果和 `suggested_commands`
   2. `bonds <路径> --dmin 0.5 --dmax 3.5 --json` 查看有哪些键长（`multiplicity` 不是配位数）
-  3. `cohp <路径> --auto <dmin> <dmax> --json` / `pdos <路径> --json` / `charges <路径> --json`
+  3. `cohp <路径> --auto <dmin> <dmax> --basis minimal --json` / `pdos <路径> --json` / `charges <路径> --json`；
+     配位环境 `env <路径> --basis minimal --json`，多算例比较 `compare <路径1> <路径2> --basis minimal --json`，能带 `bands <路径> --json`
   4. 从 `data` 读取摘要与分组均值；需要明细时读取 `files` 中的 CSV（不受 `--limit` 截断）
 - `suggested_commands` 不含程序名，执行时在最前面加 `cp2k-bonddos`。
 - `aliased` / `nonperiodic` 键的积分是 `null`，不要当成 `0`。

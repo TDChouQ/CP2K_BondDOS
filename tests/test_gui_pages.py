@@ -69,11 +69,13 @@ def test_open_env_texts_and_restore(app, window, tmp_path, no_unexpected_dialogs
     assert window.stack.currentWidget() is page and recent()
     page.bonds.setRowCount(0)
     page.append_bond_text("1 2 ALL")
-    page.basis.setCurrentIndex(page.basis.findData("minimal"))
+    assert page.basis.currentData() == "auto"                        # the default of the window: minimal when possible
     page.run()
     wait(app, lambda: page.results.rowCount() == 6 and not page.worker.isRunning())
     text = page.text_view.toPlainText()
     assert "Mn" in text and "CP2K" in text
+    assert window.session.settings.basis == "minimal" and not page.fallback
+    page.basis.setCurrentIndex(page.basis.findData("minimal"))
     page.run_env()
     wait(app, lambda: page.env_table.rowCount() == 2)
     assert "八面体" in " ".join(page.env_table.item(0, j).text() for j in range(page.env_table.columnCount()))
@@ -96,6 +98,25 @@ def test_open_env_texts_and_restore(app, window, tmp_path, no_unexpected_dialogs
     wait(app, lambda: page.results.rowCount() == 6 and not page.worker.isRunning())
     assert page.basis.currentData() == "minimal" and window.bands.path.toPlainText().startswith("G 0 0 0")
     assert np.array_equal(picture(page.plot), before)                # the same picture after opening the work file
+
+
+def test_auto_basis_falls_back_and_config_keeps_ao(app, window, tmp_path, no_unexpected_dialogs):  # noqa: F811
+    from bonddos.demo import generate_demo
+    folder, *_ = generate_demo(tmp_path / "demo", mesh=(3, 3, 3))    # not a MOLOPT basis set
+    page = window.cohp
+    page.basis.setCurrentIndex(page.basis.findData("auto"))
+    drop(app, window, [folder])
+    wait(app, lambda: window.session.system is not None and not window.loader.is_busy())
+    page.bonds.setRowCount(0)
+    page.auto.setChecked(False)
+    page.append_bond_text("1 2 0 0 0")
+    page.run()
+    wait(app, lambda: page.results.rowCount() == 1 and not page.worker.isRunning())
+    assert window.session.settings.basis == "ao" and page.fallback
+    cfg = tmp_path / "cohp.in"
+    cfg.write_text(f"MOKP = {next(Path(folder).glob('*.mokp'))}\nBOND = 1 2\n", encoding="utf-8")
+    page.load_config(str(cfg))
+    assert page.basis.currentData() == "ao"                          # a configuration without COHP_BASIS means AO
 
 
 def test_bands_page(app, window, tmp_path, no_unexpected_dialogs):  # noqa: F811

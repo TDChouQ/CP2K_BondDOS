@@ -22,7 +22,9 @@ from .common import (FitPopupComboBox, PlotPanel, Worker, dspin, combo, make_tab
 from .loader import DataLoader, LoaderBar
 from .theme import ACCENT, ERR, OK, WARN, summary_css
 
-BASES = [(N_("直接 Gaussian AO（默认）"), "ao"), (N_("最小基组（最接近 LOBSTER）"), "minimal"),
+# "auto" exists only in the window: it is replaced by minimal or ao when a calculation starts.  Configuration files,
+# the command line and the Python interface keep ao as their default, so old results stay reproducible.
+BASES = [(N_("自动（优先最小基组）"), "auto"), (N_("最小基组（最接近 LOBSTER）"), "minimal"), (N_("直接 Gaussian AO"), "ao"),
          (N_("Löwdin 正交化（ICOHP 数值偏大，仅定性）"), "lowdin")]
 GAUGES = [(N_("共价键能 E_cov：H − ½(ε_μ+ε_ν)S（默认，平移不变）"), "ecov"),
           (N_("相对能量零点：H − E_ref·S"), "eref"),
@@ -49,6 +51,7 @@ class CohpPage(QWidget):
         self.worker = None
         self.run_after_load = False
         self._select_later = []
+        self.fallback = ""                       # why "auto" did not use the minimal basis in the last run
 
         # ---------------- top shared loader + inputs
         self.loader_bar = LoaderBar(loader, auto_detect_ks=True, options_provider=self._load_options)
@@ -79,11 +82,13 @@ class CohpPage(QWidget):
         # ---------------- settings
         self.basis = combo(BASES)
         self.gauge = combo(GAUGES)
-        self.basis.currentIndexChanged.connect(lambda: self.gauge.setEnabled(self.basis.currentData() == "ao"))
+        self.basis.currentIndexChanged.connect(
+            lambda: self.gauge.setEnabled(self.basis.currentData() in ("auto", "ao")))
         self.gauge.setToolTip(tr("只对直接 AO 表象的 COHP 有效；Löwdin 表象和最小基组本身与势能零点无关"))
-        self.basis.setToolTip(tr("直接 AO：用 CP2K 的全部基函数，数值随基组变\n"
-                              "最小基组：每个价轨道只留一个原子轨道，定义最接近 LOBSTER；轨道互相正交，没有 COOP。"
-                              "只支持 MOLOPT 系列基组"))
+        self.basis.setToolTip(tr("自动：能投影到最小基组就用最小基组，否则用直接 AO，并在日志里说明原因\n"
+                              "最小基组：每个价轨道只留一个原子轨道，数值受基组影响小，定义最接近 LOBSTER；"
+                              "轨道互相正交，没有 COOP。只支持 MOLOPT 系列基组\n"
+                              "直接 AO：用 CP2K 的全部基函数，数值随基组变；要 COOP 或和 v1.x 的结果比较时选它"))
         self.q_cohp = QCheckBox("COHP")
         self.q_coop = QCheckBox("COOP")
         self.q_cobi = QCheckBox("COBI")
@@ -465,7 +470,8 @@ class CohpPage(QWidget):
 
     def _apply_settings(self):
         s = self.session.settings
-        s.basis = self.basis.currentData()
+        basis = self.basis.currentData()
+        s.basis = "ao" if basis == "auto" else basis            # auto is decided in run(), after loading
         s.cohp_gauge = self.gauge.currentData()
         qs = [q for q, c in (("cohp", self.q_cohp), ("coop", self.q_coop), ("cobi", self.q_cobi)) if c.isChecked()]
         if not qs:
@@ -665,8 +671,14 @@ class CohpPage(QWidget):
             error_box(self, tr("没有目标键"), tr("请添加至少一根键，或勾选自动搜索"))
             return
 
+        choose = self.basis.currentData() == "auto"
+
         def job(progress, cancel):
-            return self.session.compute(reqs, auto, progress, cancel)
+            s = self.session
+            self.fallback = ""
+            if choose and set(s.settings.quantities) != {"coop"}:            # COOP needs overlapping orbitals
+                s.settings.basis, self.fallback = s.preferred_basis(progress)
+            return s.compute(reqs, auto, progress, cancel)
         self._start(job, self._computed, tr("正在计算成键贡献…"))
 
     def _computed(self, results):
@@ -676,6 +688,8 @@ class CohpPage(QWidget):
         how = (tr("最小基组 {0} 个轨道，漏掉的电子 {1:.2f}%", mi['n_orbitals'], mi['spilling'] * 100) if mi
                else tr("AO-COHP 规范 {0}", self.session.engine.gauge.upper()))
         self.log(tr("[COHP] 计算完成 {0} 根键；能量零点 {1:.4f} eV；{2}", len(results), self.session.eref, how))
+        if self.fallback:
+            self.log(tr("[COHP] 提示: {0}", tr("不能用最小基组（{0}），已改用直接 AO", self.fallback)))
         for note in self.session.run_notes:
             self.log(tr("[COHP] 提示: {0}", note))
         self.fill_results()

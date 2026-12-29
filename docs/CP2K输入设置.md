@@ -19,6 +19,7 @@
 
 * **不写 `&KPOINTS` 就没有 `.mokp` 文件**，KS 矩阵也变成没有 k 点编号的 `…KS_SPIN_1-1_0.csr`，BondDOS 无法使用。
 * 偶数网格（如 4 4 4）请加一行 `GAMMA_CENTERED T`，否则网格不含 Γ 点，fcc、六方晶格里对称等价的键会算出不同的值（Si 4×4×4 实测相差约 3%，加上后完全相等）。
+* 要画投影能带时，k 网格要更密：“k 点数 × 晶胞边长”最好达到 15 Å 以上，例如边长 3 Å 的原胞用 5×5×5。
 * `FULL_GRID T` 可写可不写：CP2K 默认只保留一半 k 点（时间反演约化），BondDOS 会自动展开。
 * `WAVEFUNCTIONS` 用默认的 `COMPLEX`。Γ 点用 `REAL` 也能读。
 * **conda-forge 版 CP2K 2026.2 的已知问题**：实数对角化（`WAVEFUNCTIONS REAL`，或完全不写 `&KPOINTS` 的普通 Γ 点计算，包括 OT 的 `FULL_ALL` 预条件）在 8 个 Si 原子这样的体系上就会在 ELPA 里段错误（`elpa_autotune`）。在 `&GLOBAL` 里加 `PREFERRED_DIAG_LIBRARY SCALAPACK` 即可；复数 k 点路径不受影响。
@@ -153,6 +154,7 @@ cohp_ks-KS_SPIN_1_K_1-1_0.csr …       每个 k 点 1 个；UKS 还有 KS_SPIN_
 * **结构优化（GEO_OPT / CELL_OPT）时不要开这两个输出**：先优化，再用最终结构单独做一次 `RUN_TYPE ENERGY`。实测优化时每一步都会各写一套文件（`cohp_mo-1_0.mokp`、`-1_1.mokp`…，`.csr` 同理），又大又乱。真遇到这种文件夹，选最后一个 `.mokp` 即可，BondDOS 会按 HC = SCε 自动找出与它匹配的那组 `.csr`。
 * **小晶胞里具体某一根键**（IMAGE 模式）需要多 k 点，至少 3×3×3，并做 k 网格收敛；大超胞 Γ 点只能得到“A–B 全部周期镜像合计”（PAIR 模式），超胞足够大时两者相同。
 * **表面、二维体系**：非周期方向取 1 个 k 点（如 3 3 1），BondDOS 的“周期方向”保持 XYZ 即可。
+* **基组**：最小基组投影（和 LOBSTER 比较时用）需要 CP2K 自带的 MOLOPT 系列基组；其他 GTH 基组只能用直接 AO 表象。
 * **DFT+U、杂化泛函**：输出的 H(k) 已包含这些项，流程不变（未单独测试杂化泛函）。
 
 ---

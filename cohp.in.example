@@ -5,7 +5,7 @@ KS_DIR = .
 # KS_PATTERN = cohp_ks-KS_SPIN_*_K_*-1_0.csr     # 文件夹里有多组 KS 文件时指定
 PERIODIC = XYZ
 CSR_TRIANGLE = FULL          # 可省略：上三角存储（UPPER_TRIANGULAR T）会自动识别
-COHP_BASIS = AO              # AO = 直接 Gaussian AO；LOWDIN = 正交化（类 LOBSTER）
+COHP_BASIS = AO              # AO = 直接 Gaussian AO；MINIMAL = 最小基组（和 LOBSTER、文献比较时用）；LOWDIN = 正交化，只宜定性
 COHP_GAUGE = ECOV            # ECOV（默认：共价键能，平移不变）| EREF | RAW（v1.0.0 的结果）；只对 AO 表象有效
 COOP = T
 COBI = T
@@ -24,3 +24,4 @@ BOND = 1 2 PAIR              # 全部镜像合计
 AUTO_BONDS = 1.5 3.0         # 自动搜索 1.5–3.0 Å 内所有键；可加元素: AUTO_BONDS = 1.5 3.0 W O
 OUTPUT_PREFIX = results/CP2K
 LOBSTER_FILES = T
+# ORIGIN_FILES = T            # 另外写出可直接导入 Origin 的文本

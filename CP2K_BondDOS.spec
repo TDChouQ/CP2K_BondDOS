@@ -20,6 +20,7 @@ datas = [
     ("docs/方法说明.md", "docs"),
     ("docs/CP2K输入设置.md", "docs"),
     ("docs/使用教程.md", "docs"),
+    ("docs/en/*.md", "docs/en"),
     ("examples/cp2k_input", "examples/cp2k_input"),
     ("examples/WO3_gamma_pdos", "examples/WO3_gamma_pdos"),
 ]
