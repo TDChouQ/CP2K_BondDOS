@@ -18,11 +18,13 @@ from .dosanalysis import DosOptions, DosProject, write_series_csv, write_stats_c
 from .dosfiles import scan_folder
 from .gamma import discover_gamma_folder
 from .kspace import parse_atom_selection, parse_periodic
+from .minimal import MinimalBasisError
 from .mokp import MOKPError, diagnose_ks_folder, find_ks_sets, read_mokp_structure
 from .population import PDOSGroup, group_ao_channels, stick_weights
 from .session import BondRequest, BondSession, SessionSettings, parse_config, session_from_config
 from .spectra import stick_descriptors
 from .structure import read_structure_file
+from .summary_text import summary_text
 
 SCHEMA = "bonddos.cli/1"
 
@@ -90,7 +92,8 @@ BOND_SYNTAX: list[dict[str, str]] = [
 WORKFLOW: list[str] = [
     "1. inspect PATH --json：探测输入模式、体系信息、检查结果、可用分析项与建议命令",
     "2. bonds PATH --dmin 0.5 --dmax 3.5 --json：查看近邻原子对、晶格平移和壳层距离（无需读矩阵）",
-    "3. cohp PATH --auto DMIN DMAX --json / pdos PATH --json / charges PATH --json：运行分析并导出结果",
+    "3. cohp PATH --auto DMIN DMAX --json / env PATH --json / pdos PATH --json / charges PATH --json：运行分析并导出结果；"
+    "比较多个算例用 compare PATH1 PATH2 ... --json",
     "4. 读取返回 JSON 的 data 与 files 中的 CSV/LOBSTER/报告文件",
 ]
 
@@ -187,6 +190,10 @@ def _describe_export_file(path: str | Path) -> dict[str, str]:
         return _file_entry(p, "grosspop_csv", "逐轨道布居表 CSV")
     if nl.endswith("_atom_pdos.csv"):
         return _file_entry(p, "pdos_csv", "逐原子 PDOS 曲线 CSV")
+    if nl.endswith("_summary.txt"):
+        return _file_entry(p, "summary_text", "结果小结和论文方法段落（中英文，待填处用【】标出）")
+    if "_origin_" in nl and nl.endswith(".txt"):
+        return _file_entry(p, "origin_text", "Origin 数据文件：前三行是长名称、单位、注释")
     if nl.endswith("_report.json"):
         return _file_entry(p, "report_json", "完整分析报告 JSON")
     if nl.endswith(".lobster"):
@@ -265,9 +272,13 @@ def _session_input_paths(sess: BondSession, extra=()) -> list[Path]:
 
 
 def _expected_export_paths(sess: BondSession, out_dir: Path, prefix: str, lobster_files: bool,
-                           pdos: bool = True) -> list[Path]:
+                           pdos: bool = True, origin: bool = False) -> list[Path]:
     paths = [out_dir / f"{prefix}_report.json"]
+    if origin:
+        qs = [QLABEL[q] for q in sess.engine.quantities] if sess.results and sess.engine else []
+        paths += [out_dir / f"{prefix}_origin_{n}.txt" for n in qs + ["PDOS"]]
     if sess.results:
+        paths.append(out_dir / f"{prefix}_summary.txt")
         paths.append(out_dir / f"{prefix}_bonds.csv")
         if sess.engine:
             for q in sess.engine.quantities:
@@ -1099,6 +1110,7 @@ def run_cohp(
     prefix: str = "CP2K",
     no_files: bool = False,
     no_lobster: bool = False,
+    origin: bool = False,
     limit: int = 50,
     check_only: bool = False,
     plot: bool = False,
@@ -1134,6 +1146,7 @@ def run_cohp(
         out_target = Path(cfg["_dir"]) / cfg.get("OUTPUT_PREFIX", "results/CP2K")
         out_dir, out_prefix = out_target.parent, out_target.name
         lobster_files = cfg.get("LOBSTER_FILES", "T").upper().startswith("T")
+        origin = cfg.get("ORIGIN_FILES", "F").upper().startswith("T")
         extra_inputs = [p]
     else:
         if not check_only and not bonds and auto is None:
@@ -1218,6 +1231,8 @@ def run_cohp(
 
     try:
         sess.compute(reqs, auto_spec, progress=progress)
+    except MinimalBasisError as exc:
+        raise CLIError("invalid_value", str(exc), hint="去掉 --basis minimal 即用默认的 AO 表象")
     except ValueError as exc:
         msg = str(exc)
         code = "missing_data" if "没有可计算的量" in msg or "需要重叠矩阵" in msg else "invalid_value"
@@ -1232,12 +1247,12 @@ def run_cohp(
     files: list[dict[str, str]] = []
     if not no_files:
         in_paths = _session_input_paths(sess, extra_inputs)
-        planned = _expected_export_paths(sess, out_dir, out_prefix, lobster_files)
+        planned = _expected_export_paths(sess, out_dir, out_prefix, lobster_files, origin=origin)
         if plot:
             for q in (sess.engine.quantities if sess.engine else []):
                 planned.append(out_dir / f"{out_prefix}_{QLABEL[q]}.png")
         _ensure_not_input(planned, in_paths)
-        written = sess.export(out_dir, out_prefix, lobster_files=lobster_files, progress=progress)
+        written = sess.export(out_dir, out_prefix, lobster_files=lobster_files, progress=progress, origin=origin)
         for wp in written:
             files.append(_describe_export_file(wp))
         if plot and plot_fn is not None:
@@ -1247,6 +1262,7 @@ def run_cohp(
     eff_settings = {
         **sess.settings.__dict__,
         "cohp_gauge_effective": sess.engine.gauge if sess.engine else sess.settings.cohp_gauge,
+        "minimal_basis": sess.minimal_info,
         "quantities_computed": list(sess.engine.quantities) if sess.engine else [],
     }
     return {
@@ -1263,6 +1279,7 @@ def run_cohp(
             "limit": limit,
             "bonds": bond_rows,
             "groups": groups_out,
+            "summary": summary_text(sess),
         },
         "files": files,
         "warnings": _dedupe_warnings(warnings),

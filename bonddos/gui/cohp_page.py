@@ -5,8 +5,8 @@ import html
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLineEdit, QSplitter,
+from PySide6.QtCore import QItemSelectionModel, Qt, QTimer, Signal
+from PySide6.QtWidgets import (QApplication, QComboBox, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLineEdit, QSplitter,
                                QFileDialog, QLabel, QCheckBox, QTextBrowser, QTableWidgetItem,
                                QProgressBar, QTabWidget, QAbstractItemView)
 
@@ -21,7 +21,8 @@ from .common import (FitPopupComboBox, PlotPanel, Worker, dspin, combo, make_tab
 from .loader import DataLoader, LoaderBar
 from .theme import ACCENT, ERR, OK, WARN, summary_css
 
-BASES = [("直接 Gaussian AO（默认）", "ao"), ("Löwdin 正交化（ICOHP 数值偏大，仅定性）", "lowdin")]
+BASES = [("直接 Gaussian AO（默认）", "ao"), ("最小基组（最接近 LOBSTER）", "minimal"),
+         ("Löwdin 正交化（ICOHP 数值偏大，仅定性）", "lowdin")]
 GAUGES = [("共价键能 E_cov：H − ½(ε_μ+ε_ν)S（默认，平移不变）", "ecov"),
           ("相对能量零点：H − E_ref·S", "eref"),
           ("原始 H（v1.0.0 的结果，依赖势能零点）", "raw")]
@@ -45,6 +46,8 @@ class CohpPage(QWidget):
         self.log = log
         self.status = status
         self.worker = None
+        self.run_after_load = False
+        self._select_later = []
 
         # ---------------- top shared loader + inputs
         self.loader_bar = LoaderBar(loader, auto_detect_ks=True, options_provider=self._load_options)
@@ -75,7 +78,11 @@ class CohpPage(QWidget):
         # ---------------- settings
         self.basis = combo(BASES)
         self.gauge = combo(GAUGES)
-        self.gauge.setToolTip("只对直接 AO 表象的 COHP 有效；Löwdin 表象本身与势能零点无关")
+        self.basis.currentIndexChanged.connect(lambda: self.gauge.setEnabled(self.basis.currentData() == "ao"))
+        self.gauge.setToolTip("只对直接 AO 表象的 COHP 有效；Löwdin 表象和最小基组本身与势能零点无关")
+        self.basis.setToolTip("直接 AO：用 CP2K 的全部基函数，数值随基组变\n"
+                              "最小基组：每个价轨道只留一个原子轨道，定义最接近 LOBSTER；轨道互相正交，没有 COOP。"
+                              "只支持 MOLOPT 系列基组")
         self.q_cohp = QCheckBox("COHP")
         self.q_coop = QCheckBox("COOP")
         self.q_cobi = QCheckBox("COBI")
@@ -238,6 +245,8 @@ class CohpPage(QWidget):
         tabs.addTab(self.summary, "数据概况与检查")
         tabs.addTab(self.results, "成键结果")
         tabs.addTab(self.orbtable, "轨道分解积分")
+        tabs.addTab(self._make_env_tab(), "配位环境")
+        tabs.addTab(self._make_text_tab(), "小结与方法段落")
         self.tabs = tabs
         tabs_card = card(layout=tabs, margins=(12, 6, 12, 12), spacing=0)
 
@@ -254,6 +263,170 @@ class CohpPage(QWidget):
         lay.addWidget(self.loader_bar)
         lay.addWidget(split, 1)
         self.summary.setHtml(WELCOME)
+
+    # ------------------------------------------------------------------ coordination and text tabs
+    def _make_env_tab(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 8, 0, 0)
+        self.env_run = QPushButton("计算配位环境")
+        self.env_run.clicked.connect(self.run_env)
+        self.env_tol = dspin(0.25, 0, 2, 0.05, 2)
+        self.env_tol.setToolTip("第一配位层最远可以比最短键长多出的比例；实际在这个范围内键长空隙最大的地方截断")
+        self.env_lo = dspin(-10, -100, 100, 1, 1, " eV")
+        self.env_hi = dspin(0, -100, 100, 1, 1, " eV")
+        for x in (self.env_lo, self.env_hi):
+            x.setToolTip("计算 p、d 带中心的能量窗口，相对能量零点")
+        self.env_csv = QPushButton("导出 CSV…")
+        self.env_csv.setEnabled(False)
+        self.env_csv.clicked.connect(self.export_env)
+        h = QHBoxLayout()
+        for x in (self.env_run, QLabel("键长容差"), self.env_tol, QLabel("带中心窗口"), self.env_lo, QLabel("~"), self.env_hi):
+            h.addWidget(x)
+        h.addStretch(1)
+        h.addWidget(self.env_csv)
+        lay.addLayout(h)
+        heads = [("原子", ""), ("配位", "由键角判断的多面体和配位数"), ("平均键长 (Å)", ""),
+                 ("−ICOHP 平均 (eV)", "两个方向之和，LOBSTER 定义的 2 倍"), ("−ICOHP 总和", ""), ("ICOBI 平均", ""),
+                 ("有效配位数", "(ΣI)²/ΣI²，I = −ICOHP：n 根一样强的键得到 n，只有一根主要的键时接近 1"),
+                 ("不对称度", "|ΣI·e|/|ΣI|，e 是键的方向：0 对称，1 全在一侧"),
+                 ("反键占比", "占据态里反键部分占 COHP 绝对值的比例，各键平均"),
+                 ("键角方差 (°²)", "只对八面体和四面体（Robinson 等 1971）"), ("键长畸变", "键长畸变指数（Baur 1974）")]
+        self.env_table = make_table([x for x, _ in heads], stretch_last=False)
+        for i, (_, tip) in enumerate(heads):
+            self.env_table.horizontalHeaderItem(i).setToolTip(tip)
+        lay.addWidget(self.env_table, 1)
+        self.env_note = QLabel("")
+        self.env_note.setWordWrap(True)
+        set_role(self.env_note, "hint")
+        lay.addWidget(self.env_note)
+        self.env_rows = []
+        return w
+
+    def _make_text_tab(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 8, 0, 0)
+        self.text_view = QTextBrowser()
+        self.text_view.document().setDocumentMargin(12)
+        self._texts = {"summary": "", "method": ""}
+        h = QHBoxLayout()
+        for name, key in (("复制小结", "summary"), ("复制方法段落", "method")):
+            b = QPushButton(name)
+            b.clicked.connect(lambda _=False, k=key: self._copy(k))
+            h.addWidget(b)
+        h.addWidget(QLabel("数字全部来自结果表和 CP2K 输入；【请填写】的地方请自己补上"))
+        h.addStretch(1)
+        lay.addLayout(h)
+        lay.addWidget(self.text_view, 1)
+        return w
+
+    def _copy(self, key):
+        QApplication.clipboard().setText(self._texts[key])
+        self.status("已复制" if self._texts[key] else "还没有内容，请先计算")
+
+    def fill_texts(self):
+        from ..summary_text import method_text, summary_text
+        try:
+            self._texts = {"summary": summary_text(self.session), "method": method_text(self.session)}
+        except Exception as e:                              # the numbers are fine without the text
+            self._texts = {"summary": "", "method": ""}
+            self.log(f"[COHP] 小结没有生成: {e}")
+        self.text_view.setPlainText("结果小结\n\n" + self._texts["summary"] + "\n\n\n方法段落\n\n" + self._texts["method"])
+
+    def run_env(self):
+        if self.session.system is None:
+            error_box(self, "尚未读取数据", "请先点击“读取并检查数据”")
+            return
+        lo, hi = self.env_lo.value(), self.env_hi.value()
+        try:
+            self._apply_settings()
+            if hi <= lo:
+                raise ValueError("带中心窗口的上限必须大于下限")
+        except Exception as e:
+            error_box(self, "设置有误", str(e))
+            return
+        tol = self.env_tol.value()
+
+        def job(progress, cancel):
+            from ..analysis import band_center_rows, environment_rows
+            from ..environment import environments
+            return (environment_rows(environments(self.session, tol=tol)), *band_center_rows(self.session, (lo, hi)))
+        self._start(job, self._env_done, "正在计算配位环境…")
+
+    def _env_done(self, res):
+        rows, centers, notes = res
+        self.env_rows = rows
+        self.env_csv.setEnabled(True)
+        self.env_table.setRowCount(len(rows))
+        for i, r in enumerate(rows):
+            set_row(self.env_table, i, [
+                f"{r['element']}{r['atom']}", r["polyhedron"], fmt(r["distance_mean_A"]), fmt(r["minus_ICOHP_mean_eV"]),
+                fmt(r["minus_ICOHP_sum_eV"]), fmt(r["ICOBI_mean"]), fmt(r["effective_CN"], 2), fmt(r["asymmetry"], 3),
+                fmt(r["antibonding_share"], 3), fmt(r["angle_variance_deg2"], 2), fmt(r["distortion_index"])], align_right_from=2)
+            tip = "近邻：" + "，".join(f"{self.session.system.structure.symbol(n['atom'])}{n['atom']} {n['distance_A']:.3f} Å"
+                                    for n in r["neighbours"]) + "".join("\n" + n for n in r["notes"])
+            for j in range(self.env_table.columnCount()):
+                self.env_table.item(i, j).setToolTip(tip)
+        fit_table_columns(self.env_table)
+        parts = []
+        for c in centers:
+            if c["spin"] == "total" and c["center_eV"] is not None:
+                d = c.get("minus_p_center_eV")
+                parts.append(f"{c['element']} {c['orbital']} 带中心 {c['center_eV']:.3f} eV" + (f"（减去 p 带中心 {d:.3f} eV）" if d is not None else ""))
+        self.env_note.setText("；".join(parts + notes))
+        self.status(f"完成：{len(rows)} 个原子的配位环境")
+
+    def export_env(self):
+        p, _ = QFileDialog.getSaveFileName(self, "导出配位环境表", str(Path(last_dir()) / "environment.csv"), "CSV (*.csv)")
+        if not p:
+            return
+        from ..analysis import write_environment_csv
+        remember_dir(p)
+        try:
+            write_environment_csv(p, self.env_rows)
+            self.log(f"[COHP] 已导出 {p}")
+        except OSError as e:
+            error_box(self, "保存失败", str(e))
+
+    # ------------------------------------------------------------------ work state
+    def _state_widgets(self):
+        return {"basis": self.basis, "gauge": self.gauge, "resolution": self.resolution, "spins": self.spins,
+                "eref": self.eref, "triangle": self.triangle, "q_plot": self.q_plot, "spin_plot": self.spin_plot,
+                "periodic": self.periodic, "q_cohp": self.q_cohp, "q_coop": self.q_coop, "q_cobi": self.q_cobi,
+                "auto": self.auto, "auto_orb": self.auto_orb, "negate": self.negate, "show_int": self.show_int,
+                "sum_sel": self.sum_sel, "fwhm": self.fwhm, "emin": self.emin, "emax": self.emax, "de": self.de,
+                "dmin": self.dmin, "dmax": self.dmax, "env_tol": self.env_tol, "env_lo": self.env_lo,
+                "env_hi": self.env_hi, "eref_val": self.eref_val, "electrons": self.electrons, "el_a": self.el_a,
+                "el_b": self.el_b}
+
+    def state(self):
+        def get(w):
+            if isinstance(w, QComboBox):
+                return w.currentData() if w.currentData() is not None else w.currentText()
+            return w.isChecked() if isinstance(w, QCheckBox) else w.text() if isinstance(w, QLineEdit) else w.value()
+        return {**{k: get(w) for k, w in self._state_widgets().items()}, "bonds": self.bond_texts(),
+                "ks_set": self.ksset.currentData(), "plot": self.plot.state(), "selected": sorted({i.row() for i in self.results.selectedIndexes()})}
+
+    def set_state(self, s):
+        for k, w in self._state_widgets().items():
+            if k not in s:
+                continue
+            v = s[k]
+            if isinstance(w, QComboBox):
+                i = w.findData(v)
+                w.setCurrentIndex(i if i >= 0 else max(0, w.findText(str(v))))
+            elif isinstance(w, QCheckBox):
+                w.setChecked(bool(v))
+            elif isinstance(w, QLineEdit):
+                w.setText(str(v))
+            else:
+                w.setValue(float(v))
+        self.bonds.setRowCount(0)
+        for t in s.get("bonds", []):
+            self.append_bond_text(t)
+        self.plot.set_state(s.get("plot"))
+        self._select_later = [int(i) for i in s.get("selected", [])]
 
     # ------------------------------------------------------------------ inputs
     def _load_options(self):
@@ -355,10 +528,18 @@ class CohpPage(QWidget):
         self.gamma_pair_hint.setVisible(is_gamma)
         self.show_summary()
         self.results.setRowCount(0)
+        self.env_table.setRowCount(0)
+        self.env_csv.setEnabled(False)
+        self.env_note.setText("")
+        self.text_view.clear()
+        self._texts = {"summary": "", "method": ""}
         src = self.session.inputs.get("gamma_dir") if is_gamma else self.mokp.text()
         self.log(f"[COHP] 已读取 {src}")
         if emit_signal:
             self.loaded.emit()
+        if self.run_after_load:
+            self.run_after_load = False
+            QTimer.singleShot(0, self.run)
 
     def _loaded(self, _=True):
         self.on_loaded(emit_signal=True)
@@ -490,15 +671,23 @@ class CohpPage(QWidget):
     def _computed(self, results):
         self.progress.setValue(1000)
         self.status(f"完成：{len(results)} 根键")
-        self.log(f"[COHP] 计算完成 {len(results)} 根键；能量零点 {self.session.eref:.4f} eV；"
-                 f"AO-COHP 规范 {self.session.engine.gauge.upper()}")
+        mi = self.session.minimal_info
+        how = (f"最小基组 {mi['n_orbitals']} 个轨道，漏掉的电子 {mi['spilling'] * 100:.2f}%" if mi
+               else f"AO-COHP 规范 {self.session.engine.gauge.upper()}")
+        self.log(f"[COHP] 计算完成 {len(results)} 根键；能量零点 {self.session.eref:.4f} eV；{how}")
         for note in self.session.notes:
-            if note.startswith("AO 表象的原始 COHP"):
+            if note.startswith("AO 表象的原始 COHP") or "基组" in note:
                 self.log(f"[COHP] 提示: {note}")
         self.fill_results()
+        self.fill_texts()
         self.tabs.setCurrentIndex(1)
+        rows, self._select_later = [i for i in self._select_later if i < len(results)] or [0], []
         if results:
-            self.results.selectRow(0)
+            self.results.clearSelection()
+            mode = self.results.selectionModel()
+            for i in rows:
+                mode.select(self.results.model().index(i, 0), QItemSelectionModel.SelectionFlag.Select
+                            | QItemSelectionModel.SelectionFlag.Rows)
 
     def fill_results(self):
         res = self.session.results
@@ -624,7 +813,7 @@ class CohpPage(QWidget):
         self._export_dir = d
 
         def job(progress, cancel):
-            return self.session.export(d, "CP2K", True, True, progress)
+            return self.session.export(d, "CP2K", True, True, progress, origin=True)
         self._start(job, self._exported, "正在导出…")
 
     def _exported(self, files):
@@ -634,7 +823,8 @@ class CohpPage(QWidget):
         self.log("[COHP] 导出:\n  " + "\n  ".join(str(f) for f in files))
         info_box(self, "导出完成", f"已写出 {len(files)} 个文件到\n{d}\n\n"
                                 "包含 CSV 表格、JSON 报告，以及 COHPCAR/ICOHPLIST/COBICAR/ICOBILIST/"
-                                "COOPCAR/ICOOPLIST/CHARGE/GROSSPOP/DOSCAR.lobster 与 POSCAR。\n\n"
+                                "COOPCAR/ICOOPLIST/CHARGE/GROSSPOP/DOSCAR.lobster 与 POSCAR。\n"
+                                "*_origin_*.txt 可直接拖进 Origin；*_summary.txt 是结果小结和方法段落。\n\n"
                                 "CSV 和界面里的 COHP、COOP 是 A→B 与 B→A 两个方向之和；.lobster 文件按 LOBSTER 的"
                                 "定义只算一个方向，数值是它们的一半。COBI 两者相同。")
 
@@ -653,8 +843,10 @@ class CohpPage(QWidget):
 
     def import_config(self):
         p, _ = QFileDialog.getOpenFileName(self, "导入 cohp.in", last_dir(), "cohp.in (*.in);;所有文件 (*)")
-        if not p:
-            return
+        if p:
+            self.load_config(p)
+
+    def load_config(self, p):
         try:
             cfg = parse_config(p)
         except Exception as e:
@@ -674,7 +866,7 @@ class CohpPage(QWidget):
                 self.ksset.setCurrentIndex(i)
         if "PERIODIC" in cfg:
             self.periodic.setCurrentText(cfg["PERIODIC"].upper())
-        self.basis.setCurrentIndex(1 if cfg.get("COHP_BASIS", "AO").upper().startswith("L") else 0)
+        self.basis.setCurrentIndex(max(0, self.basis.findData(cfg.get("COHP_BASIS", "AO").lower())))
         i = self.gauge.findData(cfg.get("COHP_GAUGE", "ECOV").lower())
         if i >= 0:
             self.gauge.setCurrentIndex(i)

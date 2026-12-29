@@ -1,8 +1,19 @@
 # -*- mode: python ; coding: utf-8 -*-
 # PyInstaller spec: python -m PyInstaller --noconfirm CP2K_BondDOS.spec
+from PyInstaller.utils.hooks import collect_all
+
 block_cipher = None
 
+# seekpath (standard k paths of the band plots) reads text files of its package; spglib brings its own library
+sk_datas, sk_bins, sk_hidden = [], [], []
+for _name in ("seekpath", "spglib"):
+    _d, _b, _h = collect_all(_name)
+    sk_datas += _d
+    sk_bins += _b
+    sk_hidden += _h
+
 datas = [
+    ("bonddos/data/*.gz", "bonddos/data"),
     ("assets/app_icon.ico", "assets"),
     ("assets/app_icon.png", "assets"),
     ("assets/ui/*.png", "assets/ui"),
@@ -17,9 +28,9 @@ excludes = ["tkinter", "scipy", "pandas", "IPython", "jupyter", "pytest", "PyQt5
             "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.QtQml", "PySide6.QtQuick",
             "PySide6.Qt3DCore", "PySide6.QtMultimedia", "PySide6.QtCharts", "PySide6.QtDataVisualization"]
 
-a = Analysis(["main.py"], pathex=["."], binaries=[], datas=datas,
+a = Analysis(["main.py"], pathex=["."], binaries=sk_bins, datas=datas + sk_datas,
              hiddenimports=["matplotlib.backends.backend_qtagg", "matplotlib.backends.backend_pdf",
-                            "matplotlib.backends.backend_svg"],
+                            "matplotlib.backends.backend_svg"] + sk_hidden,
              hookspath=[], runtime_hooks=[], excludes=excludes, noarchive=False)
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 # Static image shown by the bootloader while the one-file exe unpacks; the program closes it

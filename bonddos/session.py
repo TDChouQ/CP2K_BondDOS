@@ -61,7 +61,7 @@ class BondRequest:
 
 @dataclass
 class SessionSettings:
-    basis: str = "ao"
+    basis: str = "ao"               # ao|lowdin|minimal (minimal.py: projection onto atomic orbitals)
     quantities: tuple = ("cohp", "coop", "cobi")
     resolution: str = "l"
     spins: str = "auto"
@@ -88,6 +88,7 @@ class BondSession:
         self.inputs = {}
         self.pop_m = None
         self.pop_l = None
+        self._minimal = None
 
     # ---------------------------------------------------------- loading
     def load(self, mokp, ks_dir=None, ks_set=None, triangle="FULL", periodic="XYZ", electrons=None, progress=None):
@@ -127,6 +128,18 @@ class BondSession:
         self.pop_m = self.pop_l = None
         return self.system
 
+    def minimal_system(self, progress=None):
+        """The loaded calculation projected onto the minimal basis (cached)."""
+        if self._minimal is None or self._minimal[0] is not self.system:
+            from .minimal import minimal_system
+            self._minimal = (self.system, minimal_system(self.system, progress=progress))
+        return self._minimal[1]
+
+    @property
+    def minimal_info(self):
+        """Report of the projection used for the present results, or None."""
+        return getattr(self.engine.sys, "minimal", None) if self.engine else None
+
     def update_reference(self):
         s = self.settings
         self.eref, self.eref_note = self.system.reference_energy(s.eref_mode, s.eref_value)
@@ -152,12 +165,23 @@ class BondSession:
         }
 
     # ---------------------------------------------------------- bonds
-    def build_bonds(self, requests: list[BondRequest], auto=None):
+    def _engine(self, progress=None):
+        s = self.settings
+        if s.basis not in ("ao", "lowdin", "minimal"):
+            raise ValueError(f"未知的 COHP_BASIS: {s.basis!r}（可选 AO | LOWDIN | MINIMAL）")
+        if s.basis != "minimal":
+            return BondingEngine(self.system, BondingOptions(s.basis, s.quantities, s.resolution, s.spins,
+                                                             s.cohp_gauge, self.eref))
+        # orthogonal orbitals: S = 1, so there is no gauge to choose and the overlap population is zero
+        qs = tuple(q for q in s.quantities if q != "coop")
+        if not qs:
+            raise ValueError("最小基组的轨道互相正交，没有 COOP：没有可计算的量，请选 COHP 或 COBI")
+        return BondingEngine(self.minimal_system(progress), BondingOptions("ao", qs, s.resolution, s.spins, "raw"))
+
+    def build_bonds(self, requests: list[BondRequest], auto=None, progress=None):
         """auto: dict(dmin, dmax, elements_a, elements_b, atoms) for neighbour search."""
         st = self.system.structure
-        eng = BondingEngine(self.system, BondingOptions(self.settings.basis, self.settings.quantities,
-                                                         self.settings.resolution, self.settings.spins,
-                                                         self.settings.cohp_gauge, self.eref))
+        eng = self._engine(progress)
         bonds, resolve = [], set()
         seen = set()
         for rq in requests:
@@ -183,13 +207,18 @@ class BondSession:
 
     def compute(self, requests, auto=None, progress=None, cancel=None):
         self.update_reference()
-        eng, bonds, resolve = self.build_bonds(requests, auto)
+        eng, bonds, resolve = self.build_bonds(requests, auto, progress)
         if not bonds:
             raise ValueError("没有需要计算的键：请添加键或设置自动搜索的距离范围")
         if len(bonds) > 3000:
             raise ValueError(f"键数量过多 ({len(bonds)})，请缩小距离范围或限定元素")
         self.engine = eng
-        self.notes = [n for n in self.notes if not n.startswith("AO 表象的原始 COHP")]
+        self.notes = [n for n in self.notes if not n.startswith(("AO 表象的原始 COHP", "最小基组：", "最小基组漏掉"))
+                      and "的基组按" not in n]
+        if self.minimal_info:
+            self.notes += self.minimal_info["notes"]
+            if "coop" in self.settings.quantities:
+                self.notes.append("最小基组：轨道互相正交，没有 COOP，已跳过")
         if self.settings.basis == "ao" and "cohp" in eng.quantities and eng.gauge == "raw":
             why = ("没有 S(k)（MO_KP 未用 AO_EXPORT_TYPE OVERLAP_MATRIX），COHP 规范只能退回 RAW。"
                    if eng.gauge_fallback else "")
@@ -235,7 +264,7 @@ class BondSession:
                               progress, occupied)
 
     # ---------------------------------------------------------- export
-    def export(self, folder, prefix="CP2K", lobster_files=True, pdos=True, progress=None):
+    def export(self, folder, prefix="CP2K", lobster_files=True, pdos=True, progress=None, origin=False):
         folder = Path(folder)
         folder.mkdir(parents=True, exist_ok=True)
         sysm, st = self.system, self.system.structure
@@ -390,6 +419,20 @@ class BondSession:
                     p = folder / "DOSCAR.lobster"
                     lobster.write_doscar(p, sysm, g, tdos, pcurves, list(cur.keys()))
                     written.append(p)
+        if origin:
+            from .origin_text import curves_for_origin, pdos_for_origin, write_origin
+            if self.results:
+                for q in qs:
+                    p = folder / f"{prefix}_origin_{QLABEL[q]}.txt"
+                    written.append(write_origin(p, curves_for_origin(self, q, -1 if q == "cohp" else 1)))
+            if sysm.has_S:
+                written.append(write_origin(folder / f"{prefix}_origin_PDOS.txt", pdos_for_origin(self)))
+        if self.results:
+            from .summary_text import method_text, summary_text
+            p = folder / f"{prefix}_summary.txt"
+            p.write_text("【结果小结】\n" + summary_text(self) + "\n\n【方法段落】\n" + method_text(self) + "\n",
+                         encoding="utf-8-sig")
+            written.append(p)
         # report
         p = folder / f"{prefix}_report.json"
         p.write_text(json.dumps(self.report(written), ensure_ascii=False, indent=2), encoding="utf-8")
@@ -449,6 +492,7 @@ class BondSession:
                        "R_cp2k_wrapped": list(r.bond.r_wrap), "length_A": r.bond.length, "mode": r.bond.mode,
                        "status": r.status, "notes": r.notes,
                        "integrals": {QLABEL[q]: v for q, v in r.integrals.items()}} for r in self.results],
+            "minimal_basis": self.minimal_info,
             "outputs": [str(p) for p in written],
             "conventions": {
                 "COHP": "raw COHP, negative = bonding; -ICOHP positive = bonding; units eV",
@@ -456,7 +500,9 @@ class BondSession:
                 "directions": "COHP and COOP here and in the CSV files sum both directions of a bond (A->B and B->A), "
                               "i.e. twice LOBSTER's definition; the *.lobster files contain half of these values "
                               "(LOBSTER's definition). COBI has no such difference",
-                "COBI": "positive = bonding; Löwdin basis = Wiberg-type (LOBSTER-like), AO basis = Mayer-type",
+                "COBI": "positive = bonding; Löwdin and minimal basis = Wiberg-type (LOBSTER-like), AO basis = Mayer-type",
+                "minimal basis": "COHP_BASIS = MINIMAL: intrinsic atomic orbitals, one per atomic valence orbital, "
+                                 "orthonormal; closest to LOBSTER's projection (see minimal_basis for the spilling)",
                 "integrals": "sum_k w_k f_nk v_nk with CP2K occupations (independent of broadening/window)",
                 "spectra": "Gaussian/Lorentzian broadened with FWHM; restricted spectra include spin degeneracy 2",
             },

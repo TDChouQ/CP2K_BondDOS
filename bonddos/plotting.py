@@ -199,9 +199,9 @@ def draw_cohp(fig, curves, cumul, st: PlotStyle, quantity="COHP", negate=True, s
             bonding_positive = (sign < 0) or quantity in ("COOP", "COBI")
             txt_b, txt_a = ("bonding", "antibonding") if bonding_positive else ("antibonding", "bonding")
             if st.vertical:
-                ax.text(0.98, 0.98, txt_b + " →", transform=ax.transAxes, ha="right", va="top",
+                ax.text(0.98, 0.02, txt_b + " →", transform=ax.transAxes, ha="right", va="bottom",
                         fontsize=st.font_size * 0.75, color=MUTED)
-                ax.text(0.02, 0.98, "← " + txt_a, transform=ax.transAxes, ha="left", va="top",
+                ax.text(0.02, 0.02, "← " + txt_a, transform=ax.transAxes, ha="left", va="bottom",
                         fontsize=st.font_size * 0.75, color=MUTED)
             else:
                 ax.text(0.01, 0.97, "↑ " + txt_b, transform=ax.transAxes, ha="left", va="top",

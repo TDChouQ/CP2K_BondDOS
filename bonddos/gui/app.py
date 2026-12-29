@@ -8,9 +8,11 @@ from PySide6.QtCore import QRectF, QSize, QTimer, Qt
 from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtWidgets import (
     QApplication,
+    QAbstractScrollArea,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QMainWindow,
@@ -31,6 +33,8 @@ from PySide6.QtWidgets import (
 from .. import APP_TITLE, __version__, update
 from ..session import BondSession
 from .cohp_page import CohpPage
+from .bands_page import BandsPage
+from .compare_page import ComparePage
 from .common import app_icon, card, error_box, info_box, resource_path, set_role, show_markdown, task_events
 from .dos_page import DosPage
 from .gamma_page import GammaPage
@@ -48,6 +52,7 @@ from .theme import (
     TEXT_3,
     apply_theme,
 )
+from .workstate import WorkState, add_recent, recent
 from .update_bar import (
     AUTO_CHECK_DELAY_MS,
     UpdateBar,
@@ -67,7 +72,7 @@ __all__ = ["MainWindow", "QSS", "apply_theme", "run_gui"]
 
 _NAV_CAPTIONS: dict[int, tuple[str, int]] = {
     0: ("分析", 26),
-    5: ("帮助", 34),
+    7: ("帮助", 34),
 }
 
 _NAV_ICONS: tuple[str, ...] = (
@@ -76,6 +81,8 @@ _NAV_ICONS: tuple[str, ...] = (
     "charge",
     "structure",
     "gamma",
+    "bands",
+    "compare",
     "input",
     "method",
     "log",
@@ -87,6 +94,8 @@ _PAGE_DESCS: tuple[str, ...] = (
     "由 MO_KP 直接投影原子与轨道分辨 PDOS，并计算 Mulliken / Löwdin 电荷",
     "三维查看晶体结构与周期镜像，点选原子并一键发送到 COHP 或 PDOS",
     "适用于不写 &KPOINTS 的 OT 与对角化超胞算例，自动求解广义本征值",
+    "由现有的 k 网格矩阵插值得到能带，按轨道成分或每条能带的 COHP 上色",
+    "把几个算例里同类键的键长、−ICOHP、ICOBI 放在一起比较，并检查计算设置是否一致",
     "启用 DOS、k 点 COHP 与 Γ 点模式所需的 CP2K 输入片段与关键参数",
     "CP2K BondDOS 的数学定义、规范约定与验证说明",
     "查看数据读取、计算任务与更新检查的运行记录",
@@ -94,7 +103,7 @@ _PAGE_DESCS: tuple[str, ...] = (
 
 
 class _NavDelegate(QStyledItemDelegate):
-    """Paints rounded sidebar navigation pills plus group captions above rows 0 and 5."""
+    """Paints rounded sidebar navigation pills plus group captions above the first row of each part."""
 
     ROW_H = 38
     SIDE_MARGIN = 8
@@ -201,9 +210,14 @@ class MainWindow(QMainWindow):
         self.pop = PopPage(self.loader, self.log, self.status)
         self.structure = StructurePage(self.loader, self.cohp, self.pop, self.log, self.status)
         self.gamma = GammaPage(self.loader, self.log, self.status)
+        self.compare = ComparePage(self.log, self.status)
+        self.bands = BandsPage(self.loader, self.log, self.status)
+        self.work = WorkState(self)
+        self.loader.loaded.connect(self._remember_loaded)
         self.loader.loaded.connect(lambda: self.cohp.on_loaded(emit_signal=False))
         self.loader.loaded.connect(self.pop.on_loaded)
         self.loader.loaded.connect(self.structure.on_loaded)
+        self.loader.loaded.connect(self.bands.on_loaded)
         self.cohp.loaded.connect(self.pop.on_loaded)
         self.cohp.loaded.connect(self.structure.on_loaded)
         self.cohp.bond_highlighted.connect(self.structure.set_highlighted_bond)
@@ -226,6 +240,8 @@ class MainWindow(QMainWindow):
             ("电荷与原子 PDOS", self.pop),
             ("结构 / 选原子", self.structure),
             ("Γ 点模式（无 k 点）", self.gamma),
+            ("能带", self.bands),
+            ("多算例比较", self.compare),
             ("CP2K 输入设置", _wrap_in_card(self.cp2k_doc)),
             ("方法说明", _wrap_in_card(self.methods)),
             ("运行日志", _wrap_in_card(self.log_view, margins=(4, 4, 4, 4))),
@@ -312,6 +328,19 @@ class MainWindow(QMainWindow):
         self.update_btn.setMenu(update_menu)
         self.update_btn.clicked.connect(self.check_updates_manual)
 
+        self.open_btn = QToolButton(footer)
+        self.open_btn.setObjectName("updateBtn")
+        self.open_btn.setText("打开 / 最近")
+        self.open_btn.setToolTip("打开算例文件夹、保存或恢复工作状态；也可以把文件夹或文件直接拖进窗口")
+        self.open_btn.setIcon(ui_icon("folder", TEXT_2, 15))
+        self.open_btn.setIconSize(QSize(15, 15))
+        self.open_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.open_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.open_btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.open_menu = QMenu(self.open_btn)
+        self.open_menu.aboutToShow.connect(self._fill_open_menu)
+        self.open_btn.setMenu(self.open_menu)
+        fl.addWidget(self.open_btn)
         fl.addWidget(ver)
         fl.addWidget(self.update_btn)
 
@@ -346,6 +375,12 @@ class MainWindow(QMainWindow):
         lay.addWidget(right, 1)
         self.setCentralWidget(central)
 
+        self.setAcceptDrops(True)
+        for w in self.findChildren(QLineEdit) + self.findChildren(QAbstractScrollArea):
+            w.setAcceptDrops(False)              # files dropped on a text field belong to the window
+            if isinstance(w, QAbstractScrollArea):
+                w.viewport().setAcceptDrops(False)
+
         self.tray = None
         self._closing = False
         self._notified_versions: set[str] = set()
@@ -379,6 +414,41 @@ class MainWindow(QMainWindow):
             self.stack.setCurrentIndex(row)
             self._page_title_lbl.setText(self._page_titles[row])
             self._page_desc_lbl.setText(_PAGE_DESCS[row] if row < len(_PAGE_DESCS) else "")
+
+    def show_page(self, page: QWidget):
+        self.nav.setCurrentRow(self.stack.indexOf(page))
+
+    # ------------------------------------------------------------------ open, drop, recent
+    def _fill_open_menu(self):
+        m = self.open_menu
+        m.clear()
+        m.addAction("打开算例文件夹…", self.work.pick_folder)
+        m.addAction("打开工作状态…", self.work.pick_state)
+        m.addAction("保存工作状态…", self.work.save)
+        items = recent()
+        if items:
+            m.addSection("最近打开")
+            for p in items:
+                q = Path(p)
+                a = m.addAction(f"{q.name}  —  {q.parent.name}", lambda p=p: self.work.open_path(p))
+                a.setToolTip(p)
+            m.setToolTipsVisible(True)
+
+    def _remember_loaded(self):
+        inp = self.session.inputs
+        p = inp.get("gamma_dir") or inp.get("mokp")
+        if p:
+            add_recent(p)
+
+    def dragEnterEvent(self, event):
+        if any(u.isLocalFile() for u in event.mimeData().urls()):
+            event.acceptProposedAction()
+
+    def dropEvent(self, event):
+        paths = [u.toLocalFile() for u in event.mimeData().urls() if u.isLocalFile()]
+        if paths:
+            event.acceptProposedAction()
+            QTimer.singleShot(0, self, lambda: self.work.open_paths(paths))   # let the file manager go first
 
     def statusBar(self) -> QStatusBar:
         """Keep statusBar() pointing to the status bar mounted inside the right column."""
@@ -506,7 +576,7 @@ class MainWindow(QMainWindow):
         if self.tray is not None:
             self.tray.hide()
         self.loader.wait_idle(5000)
-        for page in (self.cohp, self.pop, self.gamma):
+        for page in (self.cohp, self.pop, self.gamma, self.bands, self.compare):
             w = getattr(page, "worker", None)
             if w is not None and w.isRunning():
                 w.wait(5000)

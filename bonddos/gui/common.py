@@ -630,6 +630,22 @@ class PlotPanel(QFrame):
         except ValueError:
             return None
 
+    def state(self):
+        """Settings of the picture for the work file."""
+        out = {k: getattr(self, k).value() for k in ("font", "lw", "exp_w", "exp_h", "exp_dpi")}
+        out |= {k: getattr(self, k).isChecked() for k in ("fill", "vertical", "legend", "grid", "ef_line")}
+        return out | {k: getattr(self, k).text() for k in ("ymin", "ymax", "title")}
+
+    def set_state(self, s):
+        for k, v in (s or {}).items():
+            w = getattr(self, k, None)
+            if isinstance(w, QCheckBox):
+                w.setChecked(bool(v))
+            elif isinstance(w, QLineEdit):
+                w.setText(str(v))
+            elif hasattr(w, "setValue"):
+                w.setValue(v)
+
     def style(self, xmin=None, xmax=None, mirror_beta=True):
         return PlotStyle(font_size=self.font.value(), line_width=self.lw.value(), fill=self.fill.isChecked(),
                          legend=self.legend.isChecked(), grid=self.grid.isChecked(),

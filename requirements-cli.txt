@@ -1,3 +1,4 @@
 # command line only (Linux servers, no GUI)
 numpy>=1.24
 matplotlib>=3.7
+seekpath>=2.0

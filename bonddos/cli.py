@@ -4,6 +4,8 @@
   CP2K_BondDOS inspect PATH [--json]   -> inspect folder/.mokp, checks, availability, suggested commands
   CP2K_BondDOS bonds PATH --dmin A --dmax B [--json] -> neighbour list and coordination shells
   CP2K_BondDOS cohp PATH_OR_CONFIG [options]         -> k-point or Gamma COHP/COOP/COBI, charges, PDOS, LOBSTER files
+  CP2K_BondDOS env PATH                              -> coordination, bond strengths, distortion, band centres
+  CP2K_BondDOS compare PATH PATH...                  -> the same bonds in several calculations
   CP2K_BondDOS pdos PATH [--group ...]               -> atom/orbital PDOS, band centres, charges
   CP2K_BondDOS charges PATH [--out FILE]             -> Mulliken/Löwdin charges (and UKS moments)
   CP2K_BondDOS dos PATH... [options]                 -> CP2K DOS/PDOS curves and band statistics
@@ -42,8 +44,14 @@ class _LazyAPI:
 
 api = _LazyAPI()
 
+
+def _analysis():
+    from . import analysis
+    return analysis
+
+
 _SUBCOMMANDS = (
-    "inspect", "bonds", "cohp", "charges", "pdos", "dos",
+    "inspect", "bonds", "cohp", "env", "compare", "charges", "pdos", "dos",
     "merge_pdos", "band_center", "template", "gamma-check", "demo", "describe",
 )
 _COHP_CONFIG_ALLOWED_FLAGS = {"--check", "--plot", "--json", "--limit", "--no-files", "--debug", "-h", "--help"}
@@ -459,6 +467,7 @@ def cmd_cohp(args, json_mode=False, raw_argv=None, parser=None):
         prefix=args.prefix,
         no_files=args.no_files,
         no_lobster=args.no_lobster,
+        origin=args.origin,
         limit=args.limit,
         check_only=args.check,
         plot=args.plot,
@@ -492,12 +501,93 @@ def cmd_cohp(args, json_mode=False, raw_argv=None, parser=None):
             I = r.integrals
             parts = [f"{k.upper()}={v['total']:.4f}" for k, v in I.items()]
             print(f"{i:4d} {r.bond.label:28s} d={r.bond.length:.4f} Å  {'  '.join(parts)}  {r.status}")
+        print("\n" + res["data"]["summary"] + "\n")
         if not args.no_files:
             non_plot = [f for f in res["files"] if f["kind"] != "plot_png"]
             print(f"已写出 {len(non_plot)} 个文件到 {res.get('_out_dir')}")
             for f in res["files"]:
                 if f["kind"] == "plot_png":
                     print("图片 ->", f["path"])
+    return res
+
+
+def _num(v, fmt):
+    return format("–", ">" + fmt.lstrip("+").split(".")[0]) if v is None else format(v, fmt)
+
+
+def cmd_env(args, json_mode=False, raw_argv=None, parser=None):
+    res = _analysis().run_env(args.path, elements=args.elements, tol=args.tol, basis=args.basis, gauge=args.gauge,
+                              ref=args.ref, window=tuple(args.window), anion=args.anion, periodic=args.periodic,
+                              ks_dir=args.ks_dir, out=args.out, progress=_progress_fn(json_mode))
+    if not json_mode:
+        if sys.stderr.isatty():
+            sys.stderr.write("\n")
+        d = res["data"]
+        print("原子    配位             平均键长(Å)  −ICOHP平均(eV)  −ICOHP总和  ICOBI平均  有效配位数  不对称度  反键占比  畸变指数")
+        for r in d["environments"]:
+            print(f"{r['element'] + str(r['atom']):7s} {r['polyhedron']:14s} {_num(r['distance_mean_A'], '9.4f')} "
+                  f"{_num(r['minus_ICOHP_mean_eV'], '13.4f')} {_num(r['minus_ICOHP_sum_eV'], '12.4f')} "
+                  f"{_num(r['ICOBI_mean'], '9.4f')} {_num(r['effective_CN'], '10.2f')} {_num(r['asymmetry'], '9.3f')} "
+                  f"{_num(r['antibonding_share'], '9.3f')} {_num(r['distortion_index'], '9.4f')}")
+        lo, hi = d["band_center_window_eV"]
+        for c in d["band_centers"]:
+            print(f"{c['element']} {c['orbital']} 带中心 ({c['spin']}): {_num(c['center_eV'], '.3f')} eV"
+                  + (f"，减去 p 带中心 {c['minus_p_center_eV']:.3f} eV" if c.get("minus_p_center_eV") is not None else "")
+                  + f"（窗口 {lo:g} 到 {hi:g} eV）")
+        for w in res["warnings"]:
+            print("  警告:", w)
+        for f in res["files"]:
+            print("表格 ->", f["path"])
+    return res
+
+
+def cmd_compare(args, json_mode=False, raw_argv=None, parser=None):
+    lo, hi = args.auto if args.auto else (None, None)
+    res = _analysis().run_compare(args.paths, labels=args.labels, dmin=lo, dmax=hi, elements=args.elements,
+                                  basis=args.basis, gauge=args.gauge, periodic=args.periodic, bin_width=args.bin,
+                                  out=args.out, plot=args.plot, quantity=args.quantity,
+                                  progress=_progress_fn(json_mode))
+    if not json_mode:
+        if sys.stderr.isatty():
+            sys.stderr.write("\n")
+        for row in res["_comparison"].rows:
+            print(f"{row.pair}  第 {row.shell} 组")
+            for c in row.cases:
+                print(f"    {c.label:20s} {c.n_bonds:4d} 根  d={_num(c.length.mean, '7.4f')} Å  "
+                      f"−ICOHP={_num(c.minus_icohp.mean, '8.4f')} eV  ICOBI={_num(c.icobi.mean, '7.4f')}  "
+                      f"与第一个之差 {_num(c.diff.get('minus_icohp'), '+8.4f')} eV / {_num(c.diff.get('icobi'), '+7.4f')}")
+        for w in res["warnings"]:
+            print("  警告:", w)
+        for f in res["files"]:
+            print("输出 ->", f["path"])
+    return res
+
+
+def cmd_bands(args, json_mode=False, raw_argv=None, parser=None):
+    res = _analysis().run_bands(args.path, kpath=args.kpath, groups=args.group, bonds=args.bond, basis=args.basis,
+                                method=args.method, spacing=args.spacing, ref=args.ref, periodic=args.periodic,
+                                ks_dir=args.ks_dir, reference=args.compare, emin=args.emin, emax=args.emax,
+                                out=None if args.no_files else args.out, prefix=args.prefix, plot=args.plot,
+                                progress=_progress_fn(json_mode))
+    if not json_mode:
+        if sys.stderr.isatty():
+            sys.stderr.write("\n")
+        d = res["data"]
+        print(f"能带: {d['n_bands']} 条，{d['n_points']} 个点，路径 " + " – ".join(t["label"] for t in d["path"]))
+        print(f"能量零点: {d['energy_zero_eV']:.4f} eV（{d['energy_zero_note']}）")
+        if d["estimated_error_eV"] is not None:
+            print(f"插值误差估计（占据能带）: {d['estimated_error_eV']:.3f} eV")
+        for g in d["band_edges_on_path"]:
+            print(f"[{g['spin']}] 价带顶 {g['vbm_eV']:.3f} eV，在 {g['vbm_at']}"
+                  + (f"；导带底 {g['cbm_eV']:.3f} eV，在 {g['cbm_at']}；{'直接' if g['direct'] else '间接'}带隙 "
+                     f"{g['gap_eV']:.3f} eV（只看路径上的点）" if g["gap_eV"] is not None else ""))
+        if d["comparison_with_cp2k"]:
+            c = d["comparison_with_cp2k"]
+            print(f"与 CP2K 自己的能带比较（占据能带，{c['n_points']} 个点）: 最大差 {c['occupied_max_eV']:.4f} eV，均方根 {c['occupied_rms_eV']:.4f} eV")
+        for w in res["warnings"]:
+            print("  警告:", w)
+        for f in res["files"]:
+            print("输出 ->", f["path"])
     return res
 
 
@@ -688,7 +778,8 @@ def build_parser():
     c.add_argument("--orbitals", action="store_true", help="对所有键进行轨道分解")
     c.add_argument("--resolution", type=str.lower, default="l", choices=["none", "l", "lm", "shell", "ao"],
                    help="轨道分解粒度")
-    c.add_argument("--basis", type=str.lower, default="ao", choices=["ao", "lowdin"], help="表象")
+    c.add_argument("--basis", type=str.lower, default="ao", choices=["ao", "lowdin", "minimal"],
+                   help="表象：ao 直接用 CP2K 基组；minimal 投影到最小基组（最接近 LOBSTER）；lowdin 仅定性")
     c.add_argument("--gauge", type=str.lower, default="ecov", choices=["ecov", "eref", "raw"],
                    help="AO 表象 COHP 规范（默认 ecov）")
     c.add_argument("--spin", type=str.lower, default="auto", choices=["auto", "up", "down", "both"], help="自旋通道")
@@ -708,9 +799,66 @@ def build_parser():
     c.add_argument("--prefix", default="CP2K", help="输出文件名前缀（默认 CP2K）")
     c.add_argument("--no-files", action="store_true", help="只计算并返回 JSON，不写任何文件")
     c.add_argument("--no-lobster", action="store_true", help="不写出 *.lobster 和 POSCAR 文件")
+    c.add_argument("--origin", action="store_true", help="另外写出可直接导入 Origin 的文本文件（*_origin_*.txt）")
     c.add_argument("--limit", type=int, default=50, help="JSON data.bonds 最多返回的条数（CSV 始终包含全部）")
     _add_common_flags(c)
     c.set_defaults(func=cmd_cohp)
+
+    ev = sub.add_parser("env", help="每个原子的配位多面体、键强、畸变和有效配位数，以及 p、d 带中心")
+    ev.add_argument("path", help=".mokp 文件或 CP2K 输出文件夹")
+    ev.add_argument("--elements", nargs="+", metavar="EL", help="只看这些元素的原子")
+    ev.add_argument("--tol", type=float, default=0.25, help="第一配位层最远可比最短键长多出的比例（默认 0.25）")
+    ev.add_argument("--window", nargs=2, type=float, default=[-10.0, 0.0], metavar=("EMIN", "EMAX"),
+                    help="计算带中心的能量窗口 (eV，相对能量零点，默认 -10 0)")
+    ev.add_argument("--anion", metavar="EL", help="计算 p 带中心的元素（默认取电负性最大的非金属）")
+    ev.add_argument("--ref", default="auto", help="auto | hoco | midgap | fermi | 绝对能量(eV)")
+    ev.add_argument("--ks-dir", help="显式指定 KS CSR 文件夹")
+    ev.add_argument("--out", help="可选：导出 CSV 表的路径")
+
+    cp = sub.add_parser("compare", help="比较几个算例里同类键的键长、−ICOHP、ICOBI，并检查计算设置是否一致")
+    cp.add_argument("paths", nargs="+", metavar="PATH", help="两个或更多算例的文件夹或 .mokp 文件，差值以第一个为准")
+    cp.add_argument("--labels", nargs="+", metavar="NAME", help="各算例的名称（默认用文件夹名）")
+    cp.add_argument("--auto", nargs=2, type=float, metavar=("DMIN", "DMAX"),
+                    help="键长范围 (Å)；不给时按第一个算例自动决定，所有算例用同一范围")
+    cp.add_argument("--elements", nargs="+", metavar="EL", help="限定元素（1 或 2 个）")
+    cp.add_argument("--bin", type=float, default=0.05, help="键长相差不超过该值 (Å) 的键归为一组（默认 0.05）")
+    cp.add_argument("--quantity", default="minus_icohp", choices=["minus_icohp", "icobi", "icoop", "length"],
+                    help="图中画哪个量")
+    cp.add_argument("--out", help="可选：导出 CSV 表的路径")
+    cp.add_argument("--plot", help="可选：保存比较图的路径（PNG）")
+    for q, fn in ((ev, cmd_env), (cp, cmd_compare)):
+        q.add_argument("--basis", type=str.lower, default="ao", choices=["ao", "lowdin", "minimal"],
+                       help="表象，同 cohp 命令")
+        q.add_argument("--gauge", type=str.lower, default="ecov", choices=["ecov", "eref", "raw"],
+                       help="AO 表象 COHP 规范（默认 ecov）")
+        q.add_argument("--periodic", default="XYZ")
+        _add_common_flags(q)
+        q.set_defaults(func=fn)
+
+    bn = sub.add_parser("bands", help="由 k 网格上的矩阵插值得到能带，带轨道成分和每条能带的 COHP（不用另外算能带）")
+    bn.add_argument("path", help=".mokp 文件或 CP2K 输出文件夹（需要完整 k 网格的 KS 矩阵和重叠矩阵）")
+    bn.add_argument("--kpath", metavar="'G 0 0 0; X 0.5 0 0.5 | ...'",
+                    help="k 点路径，坐标以所算晶胞的倒格矢为单位，| 表示断开；不给时自动选标准路径（需要 seekpath）")
+    bn.add_argument("--group", action="append", metavar="'EL:ORB'", help="画哪些轨道成分，可重复，如 --group Ni:d --group O:p")
+    bn.add_argument("--bond", action="append", metavar="'A-B DMIN DMAX'",
+                    help="对哪些键算每条能带的 COHP（范围内同类键求和），可重复，如 --bond 'Ni-O 1.8 2.3'")
+    bn.add_argument("--basis", type=str.lower, default="auto", choices=["auto", "ao", "lowdin", "minimal"],
+                    help="成分和 COHP 的表象，auto 优先用最小基组")
+    bn.add_argument("--method", default="auto", choices=["auto", "full", "minimal"],
+                    help="插值方法：full 用原基组（网格密时最准），minimal 用最小基组（网格疏时更稳），auto 取误差估计小的")
+    bn.add_argument("--spacing", type=float, default=0.03, help="路径上相邻点的间距 (1/Å，默认 0.03)")
+    bn.add_argument("--compare", metavar="FILE.bs", help="可选：CP2K &BAND_STRUCTURE 输出的文件，报告与它的差别")
+    bn.add_argument("--emin", type=float, default=-10.0, help="图和表的能量下限 (eV)")
+    bn.add_argument("--emax", type=float, default=5.0, help="图和表的能量上限 (eV)")
+    bn.add_argument("--ref", default="auto", help="auto | hoco | midgap | fermi | 绝对能量(eV)")
+    bn.add_argument("--periodic", default="XYZ")
+    bn.add_argument("--ks-dir", help="显式指定 KS CSR 文件夹")
+    bn.add_argument("--out", default="./bonddos_out", help="输出目录（默认 ./bonddos_out）")
+    bn.add_argument("--prefix", default="CP2K", help="输出文件名前缀（默认 CP2K）")
+    bn.add_argument("--plot", action="store_true", help="同时保存能带图（PNG）")
+    bn.add_argument("--no-files", action="store_true", help="只计算并返回 JSON，不写任何文件")
+    _add_common_flags(bn)
+    bn.set_defaults(func=cmd_bands)
 
     d = sub.add_parser("dos", help="CP2K DOS/PDOS 曲线与能带中心（支持文件、文件夹与通配符）")
     d.add_argument("files", nargs="+")

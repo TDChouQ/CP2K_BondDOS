@@ -12,6 +12,8 @@ ICONS: tuple[str, ...] = (
     "charge",
     "structure",
     "gamma",
+    "bands",
+    "compare",
     "input",
     "method",
     "log",
@@ -70,6 +72,21 @@ def _draw_icon(p: QPainter, name: str, color: QColor) -> None:
         p.drawEllipse(QRectF(2.8, 4.6, 4.6, 4.6))
         p.drawEllipse(QRectF(12.8, 2.8, 4.6, 4.6))
         p.drawEllipse(QRectF(10.4, 12.6, 4.6, 4.6))
+    elif name == "bands":
+        # Two bands in a frame
+        p.drawRect(QRectF(3.0, 3.2, 14.0, 13.6))
+        for y, d in ((7.6, -3.0), (12.2, 3.0)):
+            path = QPainterPath(QPointF(3.0, y))
+            path.cubicTo(QPointF(7.0, y), QPointF(7.5, y + d), QPointF(10.0, y + d))
+            path.cubicTo(QPointF(12.5, y + d), QPointF(13.0, y), QPointF(17.0, y))
+            p.drawPath(path)
+    elif name == "compare":
+        # Two groups of bars on one baseline
+        p.drawLine(QPointF(2.8, 16.4), QPointF(17.2, 16.4))
+        p.drawRect(QRectF(4.0, 8.6, 2.6, 7.8))
+        p.drawRect(QRectF(6.6, 5.2, 2.6, 11.2))
+        p.drawRect(QRectF(11.2, 10.4, 2.6, 6.0))
+        p.drawRect(QRectF(13.8, 3.6, 2.6, 12.8))
     elif name == "gamma":
         # Capital Gamma glyph + small node
         path = QPainterPath(QPointF(6.0, 16.2))
